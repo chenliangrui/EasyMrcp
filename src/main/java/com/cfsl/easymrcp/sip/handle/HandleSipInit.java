@@ -185,6 +185,11 @@ public class HandleSipInit {
                 localPort, remoteHost, remotePort, AudioCodecUtil.getCodecName(mediaType));
             ttsHandler.create(remoteHost, remotePort, mediaType, frameBytes, sendIntervalMs);
             ttsHandler.setCallId(customHeaderUUID);
+            // 把 callId 写进 TTS 调度日志标识，便于排查播放卡顿/补空档
+            ttsHandler.setTag(customHeaderUUID);
+            log.info("[TTS-PARAM] callId={}, mediaType={}, frameBytes={}, sendIntervalMs={}, reSample={}, skipBytesInTheEndPacket={}",
+                    customHeaderUUID, AudioCodecUtil.getCodecName(mediaType), frameBytes, sendIntervalMs,
+                    ttsHandler.getReSample(), ttsHandler.getSkipBytesInTheEndPacket());
             mrcpManage.addNewTts(customHeaderUUID, ttsHandler);
             return ttsHandler;
         } catch (Exception e) {

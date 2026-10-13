@@ -16,6 +16,7 @@ import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 共享调度版 TTS RTP 处理器。
@@ -38,6 +39,15 @@ public class NettyTtsRtpProcessor {
     private final NettyRtpSender sender;
 
     private final AtomicBoolean stop = new AtomicBoolean(false);
+
+    /** 日志标识（callId），便于把调度线程的日志与某通电话对应起来。 */
+    @Setter
+    private String tag;
+    /** 最近一次收到 TTS 音频数据的时刻（纳秒），用于区分“上游没数据”和“本地没搬/没发”。 */
+    private final AtomicLong lastDataArrivedNanos = new AtomicLong(0L);
+    /** 当前是否有句子正在播放：已收到音频、句尾标记尚未从发送侧送出。 */
+    private final AtomicBoolean sentenceInFlight = new AtomicBoolean(false);
+
     private TtsProcessScheduler processScheduler;
     private TtsRtpScheduler rtpScheduler;
 
@@ -108,6 +118,7 @@ public class NettyTtsRtpProcessor {
         byteBuf.writeBytes(data, 0, bytesRead);
         inputRingBuffer.write(byteBuf);
         byteBuf.release();
+        markDataArrived();
     }
 
     /**
@@ -118,6 +129,33 @@ public class NettyTtsRtpProcessor {
             return;
         }
         inputRingBuffer.write(data);
+        markDataArrived();
+    }
+
+    /** 记录本次收到 TTS 音频的时间，并标记当前有句子处于播放中。 */
+    private void markDataArrived() {
+        lastDataArrivedNanos.set(System.nanoTime());
+        sentenceInFlight.set(true);
+    }
+
+    /** 最近一次收到 TTS 音频数据的时刻（纳秒），0 表示本次通话还没收到过数据。 */
+    public long getLastDataArrivedNanos() {
+        return lastDataArrivedNanos.get();
+    }
+
+    /** 当前是否有句子正在播放（已收到音频、句尾标记尚未送出）。 */
+    public boolean isSentenceInFlight() {
+        return sentenceInFlight.get();
+    }
+
+    /** 句尾标记已从发送侧送出，结束“播放中”状态。 */
+    public void markSentenceEnd() {
+        sentenceInFlight.set(false);
+    }
+
+    /** 日志标识，未注入时返回占位符，避免日志出现 null。 */
+    public String getTag() {
+        return tag == null ? "-" : tag;
     }
 
     /**
@@ -241,14 +279,14 @@ public class NettyTtsRtpProcessor {
             if (keepBytes > 0) {
                 ByteBuf keepData = allData.readSlice(keepBytes);
                 inputRingBuffer.write(keepData.retainedDuplicate());
-                log.info("检测到结束标志，已去除末尾{}字节，保留{}字节", skipBytesInTheEndPacket, keepBytes);
+                log.info("{} 检测到结束标志，已去除末尾{}字节，保留{}字节", getTag(), skipBytesInTheEndPacket, keepBytes);
             }
             inputRingBuffer.write(TTSConstant.TTS_END_FLAG.retainedDuplicate());
             allData.release();
         } else {
             inputRingBuffer.clear();
             inputRingBuffer.write(TTSConstant.TTS_END_FLAG.retainedDuplicate());
-            log.info("检测到结束标志，剩余{}字节，剩余数据不足{}字节，已清空", totalSize, skipBytesInTheEndPacket);
+            log.info("{} 检测到结束标志，剩余{}字节，剩余数据不足{}字节，已清空", getTag(), totalSize, skipBytesInTheEndPacket);
         }
     }
 

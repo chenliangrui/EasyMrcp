@@ -32,7 +32,9 @@ public class TtsHandler implements MrcpConnection {
     private Map<String, TtsCallback> callbacks = new HashMap<>();
     @Getter
     boolean stop = false;
+    @Getter
     protected String reSample;
+    @Getter
     protected int skipBytesInTheEndPacket;
     // 音频处理器
     private NettyTtsRtpProcessor rtpProcessor;
@@ -75,6 +77,16 @@ public class TtsHandler implements MrcpConnection {
     public void setSkipBytesInTheEndPacket(int skipBytesInTheEndPacket) {
         this.skipBytesInTheEndPacket = skipBytesInTheEndPacket;
         rtpProcessor.setSkipBytesInTheEndPacket(skipBytesInTheEndPacket);
+    }
+
+    /**
+     * 注入通话标识（callId），用于把处理/发送调度线程的日志与具体通话对应起来。
+     * 需要在 create() 之后调用。
+     */
+    public void setTag(String tag) {
+        if (rtpProcessor != null) {
+            rtpProcessor.setTag(tag);
+        }
     }
 
     public void addCallback(String ttsEngineId, TtsCallback callback) {

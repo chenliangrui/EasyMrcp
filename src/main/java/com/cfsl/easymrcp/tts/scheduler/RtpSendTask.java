@@ -7,6 +7,7 @@ import com.cfsl.easymrcp.tts.TTSConstant;
 import com.cfsl.easymrcp.utils.SipUtils;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
+import lombok.extern.slf4j.Slf4j;
 
 import java.util.Arrays;
 import java.util.function.Consumer;
@@ -25,7 +26,9 @@ import java.util.function.Consumer;
  *
  * <p>它不负责选择在哪个线程运行，只负责“单轮发送一次”的语义。
  */
+@Slf4j
 final class RtpSendTask extends AbstractRtpSendTask {
+    private final NettyTtsRtpProcessor processor;
     private final NettyAudioRingBuffer buffer;
     private final NettyRtpSender sender;
     private final Consumer<String> callback;
@@ -36,8 +39,18 @@ final class RtpSendTask extends AbstractRtpSendTask {
     /** 当前任务下一次允许发送的时间点。 */
     private long nextSendTimeNanos = 0L;
 
+    /** 当前这一段连续补空档的帧数，0 表示没有断供。 */
+    private long underrunRun = 0L;
+    /** 本句累计补空档帧数。 */
+    private long underrunInSentence = 0L;
+    /** 本句最长连续补空档帧数。 */
+    private long maxUnderrunRun = 0L;
+    /** 本次会话累计补空档帧数。 */
+    private long underrunTotal = 0L;
+
     RtpSendTask(String taskId, NettyTtsRtpProcessor processor, Consumer<String> callback) {
         super(taskId);
+        this.processor = processor;
         this.buffer = processor.getOutputRingBuffer();
         this.sender = processor.getSender();
         this.callback = callback;
@@ -72,6 +85,7 @@ final class RtpSendTask extends AbstractRtpSendTask {
             int result = checkMarker(frame);
             sender.sendFrame(frame);
             frame.release();
+            afterDataSent();
             handleResult(result);
             nextSendTimeNanos += taskIntervalNanos;
         } else if (dataSize > 0) {
@@ -81,12 +95,51 @@ final class RtpSendTask extends AbstractRtpSendTask {
             sender.sendFrame(fullFrame);
             frame.release();
             fullFrame.release();
+            afterDataSent();
             handleResult(result);
             nextSendTimeNanos += taskIntervalNanos;
         } else {
+            handleUnderrun();
             sender.sendFrame(silenceData);
             nextSendTimeNanos += taskIntervalNanos;
         }
+    }
+
+    /**
+     * 输出缓冲断供，本帧只能补静音。
+     *
+     * <p>只在“本句正在播放”时计数，避免句与句之间的正常空闲把统计冲淡。
+     * 日志里带上“距上次收到 TTS 音频多少毫秒”，用于区分是上游（TTS 厂商流）没给数据，
+     * 还是数据已经在本地缓冲里但没被搬运/发送出去。
+     */
+    private void handleUnderrun() {
+        if (!processor.isSentenceInFlight()) {
+            return;
+        }
+        underrunRun++;
+        underrunInSentence++;
+        underrunTotal++;
+        if (underrunRun > maxUnderrunRun) {
+            maxUnderrunRun = underrunRun;
+        }
+        if (underrunRun == 1L || underrunRun % 10L == 0L) {
+            long lastArrived = processor.getLastDataArrivedNanos();
+            long gapMs = lastArrived == 0L ? -1L : (System.nanoTime() - lastArrived) / 1_000_000L;
+            log.warn("[TTS-UNDERRUN] {} 补空档第{}帧 | 距上次收到TTS音频={}ms | 输出缓冲={}B | 输入缓冲={}B | 本句累计={}帧 | 会话累计={}帧",
+                    processor.getTag(), underrunRun, gapMs, buffer.getSize(),
+                    processor.getInputRingBuffer().getSize(), underrunInSentence, underrunTotal);
+        }
+    }
+
+    /** 本帧确实发的是音频数据；若刚从断供中恢复，打一条汇总便于看断供长度。 */
+    private void afterDataSent() {
+        if (underrunRun == 0L) {
+            return;
+        }
+        log.info("[TTS-UNDERRUN-END] {} 连续补空档{}帧({}ms) | 本句累计={}帧 | 本句最大连续={}帧 | 会话累计={}帧",
+                processor.getTag(), underrunRun, underrunRun * processor.getSendIntervalMs(),
+                underrunInSentence, maxUnderrunRun, underrunTotal);
+        underrunRun = 0L;
     }
 
     /**
@@ -137,10 +190,35 @@ final class RtpSendTask extends AbstractRtpSendTask {
      */
     private void handleResult(int result) {
         if (result == 1) {
+            logSentenceSummary("completed");
             SipUtils.executeTask(() -> callback.accept("completed"));
         } else if (result == 2) {
+            logSentenceSummary("interrupt");
             SipUtils.executeTask(() -> callback.accept("interrupt"));
         }
+    }
+
+    /**
+     * 一句播完（或被中断）时汇总本句断供情况，并清除“播放中”标记。
+     *
+     * <p>这句汇总就是判断“到底有没有插入静音帧”的直接依据：
+     * 补空档帧数 &gt; 0 说明确实往对端插了静音（G.711 下是 0x00，听感为咔哒/杂音）。
+     */
+    private void logSentenceSummary(String reason) {
+        processor.markSentenceEnd();
+        if (underrunInSentence > 0L) {
+            log.warn("[TTS-UNDERRUN-SUM] {} 本句结束({})：补空档{}帧({}ms)，最长连续{}帧({}ms)，会话累计{}帧",
+                    processor.getTag(), reason,
+                    underrunInSentence, underrunInSentence * processor.getSendIntervalMs(),
+                    maxUnderrunRun, maxUnderrunRun * processor.getSendIntervalMs(),
+                    underrunTotal);
+        } else {
+            log.info("[TTS-UNDERRUN-SUM] {} 本句结束({})：无补空档，会话累计{}帧",
+                    processor.getTag(), reason, underrunTotal);
+        }
+        underrunRun = 0L;
+        underrunInSentence = 0L;
+        maxUnderrunRun = 0L;
     }
 
     @Override
