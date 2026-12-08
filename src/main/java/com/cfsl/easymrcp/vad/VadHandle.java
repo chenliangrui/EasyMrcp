@@ -34,6 +34,8 @@ public class VadHandle {
     private SlieroVadDetector vadDetector;
     @Getter
     private Boolean isSpeaking = false;
+    // 日志标识（callId），用于把 VAD 日志与某通电话对应起来
+    private String tag;
 
     public VadHandle(int sampleRate) {
         this.sampleRate = sampleRate;
@@ -52,6 +54,23 @@ public class VadHandle {
             log.info("Using custom Speech-Complete-Timeout value for VAD: {} ms", MIN_SILENCE_DURATION_MS);
         }
         initVad();
+    }
+
+    /**
+     * 注入通话标识（callId），并同步给底层VAD检测器用于日志输出
+     */
+    public void setTag(String tag) {
+        this.tag = tag;
+        if (vadDetector != null) {
+            vadDetector.setTag(tag);
+        }
+    }
+
+    /**
+     * 日志标识，未注入时返回占位符，避免日志出现 null
+     */
+    public String getTag() {
+        return tag == null ? "-" : tag;
     }
 
     /**

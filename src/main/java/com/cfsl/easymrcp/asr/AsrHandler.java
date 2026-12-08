@@ -104,6 +104,8 @@ public abstract class AsrHandler implements MrcpConnection {
             vadHandle = speechCompleteTimeout != null
                     ? new VadHandle(sampleRate, speechCompleteTimeout)
                     : new VadHandle(sampleRate);
+            // 注入通话标识，便于VAD日志与具体通话对应
+            vadHandle.setTag(getCallId());
         }
         nettyAsrRtpProcessor.setVadHandle(vadHandle);
         nettyAsrRtpProcessor.setIdentifyPatterns(identifyPatterns);

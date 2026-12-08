@@ -36,8 +36,9 @@ public class SlieroVadDetector {
     private final float minEnergyThreshold;
     // 动态能量阈值倍数：energyThreshold = max(minEnergyThreshold, noiseFloorEnergy * energyThresholdMultiplier)
     private final float energyThresholdMultiplier;
-    // 底噪更新的指数滑动平均系数；值越大，noiseFloorEnergy跟随当前rmsEnergy越快
-    private final float noiseFloorAlpha = 0.01f;
+    // 底噪更新的指数滑动平均系数；值越大，noiseFloorEnergy跟随当前rmsEnergy越快。
+    // 该值按32ms单帧调校（时间常数约12.8s），若上层改变VAD帧长需按帧率同步折算
+    private final float noiseFloorAlpha = 0.0025f;
     // 估计的背景底噪能量；无人说话时，由历史rmsEnergy平滑更新得到
     private float noiseFloorEnergy;
     // 当前动态能量阈值；最终能量过滤条件是 rmsEnergy >= energyThreshold
@@ -54,6 +55,8 @@ public class SlieroVadDetector {
     private final Map<String, Double> resultMap;
     // 上一次打印实时统计日志的时间戳
     private long lastRealtimeStatsLogMs;
+    // 日志标识（callId），用于把 VAD 日志与某通电话对应起来
+    private String tag;
 
     public SlieroVadDetector(String modelPath,
                              float startThreshold,
@@ -161,7 +164,8 @@ public class SlieroVadDetector {
         if (!shouldPrintRealtimeStats(nowMillis)) {
             return;
         }
-        log.info("VAD realtime stats: vadProb={}, startThreshold={}, endThreshold={}, rmsEnergy={}, energyThreshold={}, noiseFloorEnergy={}, triggered={}",
+        log.info("{} VAD realtime stats: vadProb={}, startThreshold={}, endThreshold={}, rmsEnergy={}, energyThreshold={}, noiseFloorEnergy={}, triggered={}",
+                getTag(),
                 formatRealtimeStat(speechProb),
                 formatRealtimeStat(startThreshold),
                 formatRealtimeStat(endThreshold),
@@ -169,6 +173,20 @@ public class SlieroVadDetector {
                 formatRealtimeStat(energyThreshold),
                 formatRealtimeStat(noiseFloorEnergy),
                 triggered);
+    }
+
+    /**
+     * 注入通话标识（callId），仅用于日志输出
+     */
+    public void setTag(String tag) {
+        this.tag = tag;
+    }
+
+    /**
+     * 日志标识，未注入时返回占位符，避免日志出现 null
+     */
+    public String getTag() {
+        return tag == null ? "-" : tag;
     }
 
     private String formatRealtimeStat(float value) {
@@ -213,7 +231,7 @@ public class SlieroVadDetector {
         }
 
         updateNoiseFloorIfNeeded(rmsEnergy);
-        //logRealtimeStats(speechProb, rmsEnergy);
+        logRealtimeStats(speechProb, rmsEnergy);
 
         // 人声概率重新超过开始阈值时，取消之前的临时结束点
         if (speechProb >= startThreshold && tempEnd != 0) {

@@ -202,7 +202,9 @@ public class NettyAsrRtpProcessor extends ChannelInitializer<DatagramChannel> {
 
                 // 初始化VAD缓冲区（环形缓冲区，固定容量）
                 if (vadBuffer == null) {
-                    vadFrameSizeBytes = "upsample8kTo16k".equals(reSample) ? 4096 : 2048;
+                    // 与Silero VAD单窗对齐：8k=256样本(32ms)=512字节，16k=512样本(32ms)=1024字节。
+                    // 聚合帧大于单窗时，模型只读取每帧前256/512样本，其余音频会被丢弃
+                    vadFrameSizeBytes = "upsample8kTo16k".equals(reSample) ? 1024 : 512;
                     // VAD缓冲区容量：能容纳2-3个VAD帧，防止数据积压
                     vadBuffer = new NettyAudioRingBuffer(ctx.alloc(), vadFrameSizeBytes * 3, false);
                     log.debug("初始化VAD环形缓冲区，容量: {}字节", vadFrameSizeBytes * 3);
