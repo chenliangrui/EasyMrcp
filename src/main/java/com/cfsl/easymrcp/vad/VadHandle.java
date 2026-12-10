@@ -21,7 +21,7 @@ public class VadHandle {
     private static final float START_THRESHOLD = 0.4f;
     private static final float END_THRESHOLD = 0.8f;
     // Speech-Complete-Timeout默认使用300毫秒
-    private static int MIN_SILENCE_DURATION_MS = 300;
+    private static final int DEFAULT_MIN_SILENCE_DURATION_MS = 300;
     private static final int SPEECH_PAD_MS = 500;
     // 能量阈值最小下限：energyThreshold不会低于该值。
     // 最终能量判断是当前帧 rmsEnergy >= energyThreshold。
@@ -31,6 +31,8 @@ public class VadHandle {
     private static final float ENERGY_THRESHOLD_MULTIPLIER = 1.4f;
 
     private final int sampleRate;
+    // 本次通话的静音超时时长（毫秒），每通电话独立，互不影响
+    private final int minSilenceDurationMs;
     private SlieroVadDetector vadDetector;
     @Getter
     private Boolean isSpeaking = false;
@@ -38,8 +40,7 @@ public class VadHandle {
     private String tag;
 
     public VadHandle(int sampleRate) {
-        this.sampleRate = sampleRate;
-        initVad();
+        this(sampleRate, null);
     }
 
     /**
@@ -50,8 +51,11 @@ public class VadHandle {
     public VadHandle(int sampleRate, Long speechCompleteTimeoutMs) {
         this.sampleRate = sampleRate;
         if (speechCompleteTimeoutMs != null && speechCompleteTimeoutMs > 0) {
-            MIN_SILENCE_DURATION_MS = speechCompleteTimeoutMs.intValue();
-            log.info("Using custom Speech-Complete-Timeout value for VAD: {} ms", MIN_SILENCE_DURATION_MS);
+            this.minSilenceDurationMs = speechCompleteTimeoutMs.intValue();
+            log.info("Using custom Speech-Complete-Timeout value for VAD: {} ms", minSilenceDurationMs);
+        } else {
+            this.minSilenceDurationMs = DEFAULT_MIN_SILENCE_DURATION_MS;
+            log.info("Using default Speech-Complete-Timeout value for VAD: {} ms", minSilenceDurationMs);
         }
         initVad();
     }
@@ -81,7 +85,7 @@ public class VadHandle {
      */
     public void setSpeechCompleteTimeout(Long speechCompleteTimeoutMs) {
         if (speechCompleteTimeoutMs != null && speechCompleteTimeoutMs > 0
-                && speechCompleteTimeoutMs.intValue() != MIN_SILENCE_DURATION_MS) {
+                && speechCompleteTimeoutMs.intValue() != minSilenceDurationMs) {
             log.warn("VadHandleNew does not support dynamic Speech-Complete-Timeout modification. " +
                     "Please reinitialize with new timeout value.");
         }
@@ -95,13 +99,13 @@ public class VadHandle {
                     START_THRESHOLD,
                     END_THRESHOLD,
                     sampleRate,
-                    MIN_SILENCE_DURATION_MS,
+                    minSilenceDurationMs,
                     SPEECH_PAD_MS,
                     MIN_ENERGY_THRESHOLD_FLOOR,
                     ENERGY_THRESHOLD_MULTIPLIER
             );
             log.info("VadHandleNew initialized with MIN_SILENCE_DURATION_MS: {} ms, MIN_ENERGY_THRESHOLD_FLOOR: {}, MULTIPLIER: {}",
-                    MIN_SILENCE_DURATION_MS, MIN_ENERGY_THRESHOLD_FLOOR, ENERGY_THRESHOLD_MULTIPLIER);
+                    minSilenceDurationMs, MIN_ENERGY_THRESHOLD_FLOOR, ENERGY_THRESHOLD_MULTIPLIER);
         } catch (OrtException e) {
             log.error("Error initializing the VAD detector: {}", e.getMessage(), e);
         }
