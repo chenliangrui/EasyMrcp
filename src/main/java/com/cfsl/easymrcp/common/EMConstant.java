@@ -18,6 +18,7 @@ public class EMConstant {
     public static final String FUNASR = "funasr";
     public static final String ALIYUN_FUNASR = "aliyun-funasr";
     public static final String TENCENT_CLOUD = "tencent-cloud";
+    public static final String VOLCENGINE = "volcengine";
     public static final String ALIYUN = "aliyun";
     public static final String KOKORO = "kokoro";
     public static final String EXAMPLE_ASR = "example-asr";

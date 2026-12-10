@@ -1,5 +1,6 @@
 package com.cfsl.easymrcp.asr;
 
+import com.alibaba.fastjson.JSONObject;
 import com.cfsl.easymrcp.domain.AsrConfig;
 import com.cfsl.easymrcp.mrcp.AsrCallback;
 import com.cfsl.easymrcp.mrcp.MrcpTimeoutManager;
@@ -10,6 +11,7 @@ import com.cfsl.easymrcp.vad.VadHandle;
 import lombok.Data;
 import lombok.Getter;
 import lombok.Setter;
+import lombok.ToString;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.concurrent.CountDownLatch;
@@ -40,6 +42,13 @@ public abstract class AsrHandler implements MrcpConnection {
     private MrcpTimeoutManager timeoutManager;
     @Setter
     private Boolean automaticInterruption = true;
+
+    /**
+     * 本次通话的ASR附加功能，由EasyMrcp client在ClientConnect事件中通过AsrOptions传入。
+     * 各厂商Processor自行解释自己支持的key，未知key直接忽略；为空时沿用配置文件中的默认值。
+     */
+    @ToString.Exclude
+    private JSONObject asrOptions;
     
     // 保存Speech-Complete-Timeout参数值
     private Long speechCompleteTimeout;

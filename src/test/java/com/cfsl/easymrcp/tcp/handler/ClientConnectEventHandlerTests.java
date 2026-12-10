@@ -1,5 +1,6 @@
 package com.cfsl.easymrcp.tcp.handler;
 
+import com.alibaba.fastjson.JSONObject;
 import com.cfsl.easymrcp.mrcp.MrcpManage;
 import com.cfsl.easymrcp.tcp.MrcpEvent;
 import com.cfsl.easymrcp.tcp.TcpClientNotifier;
@@ -24,7 +25,21 @@ class ClientConnectEventHandlerTests {
 
         handler.handleEvent(event, mock(TcpClientNotifier.class));
 
-        verify(mrcpManage).updateConnection("call-1", null, "funasr");
+        verify(mrcpManage).updateConnection("call-1", null, "funasr", null);
+    }
+
+    @Test
+    void clientConnectShouldSaveAsrOptionsForCurrentCall() {
+        MrcpManage mrcpManage = mock(MrcpManage.class);
+        ClientConnectEventHandler handler = new ClientConnectEventHandler(mrcpManage);
+        // 平台按字符串下发AsrOptions，这里同时验证二次编码的解析
+        MrcpEvent event = new MrcpEvent("call-1", null, TcpEventType.ClientConnect,
+                "{\"AsrEngine\":\"volcengine\",\"AsrOptions\":\"{\\\"speakerDiarization\\\":true}\"}");
+
+        handler.handleEvent(event, mock(TcpClientNotifier.class));
+
+        JSONObject expectedOptions = JSONObject.parseObject("{\"speakerDiarization\":true}");
+        verify(mrcpManage).updateConnection("call-1", null, "volcengine", expectedOptions);
     }
 
     @Test
@@ -37,6 +52,6 @@ class ClientConnectEventHandlerTests {
         TcpResponse response = handler.handleEvent(event, mock(TcpClientNotifier.class));
 
         assertEquals(500, response.getCode());
-        verify(mrcpManage, never()).updateConnection(anyString(), any(), any());
+        verify(mrcpManage, never()).updateConnection(anyString(), any(), any(), any());
     }
 }

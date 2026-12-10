@@ -114,7 +114,7 @@ public class HandleSipInit {
                     if (!mrcpManage.containsCallId(customHeaderUUID)) {
                         try {
                             CountDownLatch countDownLatch = new CountDownLatch(1);
-                            mrcpManage.updateConnection(customHeaderUUID, countDownLatch, null);
+                            mrcpManage.updateConnection(customHeaderUUID, countDownLatch, null, null);
                             boolean await = countDownLatch.await(30, TimeUnit.SECONDS);
                             if (!await) {
                                 mrcpManage.removeMrcpCallData(customHeaderUUID);
@@ -165,6 +165,8 @@ public class HandleSipInit {
             String asrEngineName = mrcpManage.getAsrEngineName(customHeaderUUID);
             AsrHandler asrHandler = asrChose.getAsrHandler(asrEngineName);
             asrHandler.setCallId(customHeaderUUID);
+            // 本次通话的ASR附加功能随连接参数下发，按会话写入处理器，由各厂商Processor自行解释
+            asrHandler.setAsrOptions(mrcpManage.getAsrOptions(customHeaderUUID));
             asrHandler.create(remoteHost, remotePort, mediaType, frameBytes, sendIntervalMs);
             asrHandler.receive();
             // 向mrcp业务中写入asrHandler，此时已经明确callId，等待tcp连接发送uuid

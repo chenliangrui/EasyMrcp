@@ -1,5 +1,6 @@
 package com.cfsl.easymrcp.mrcp;
 
+import com.alibaba.fastjson.JSONObject;
 import com.cfsl.easymrcp.asr.AsrHandler;
 import com.cfsl.easymrcp.tcp.MrcpEventWithCallback;
 import com.cfsl.easymrcp.tcp.TcpEventType;
@@ -47,7 +48,12 @@ public class MrcpManage {
                 eventCorePoolSize, eventMaxPoolSize, eventQueueCapacity);
     }
 
-    public void updateConnection(String callId, CountDownLatch countDownLatch, String asrEngineName) {
+    /**
+     * 更新通话连接信息，同时写入本次通话的ASR引擎和附加功能。
+     * 先建立SIP会话、后建立TCP连接时，由ClientConnect补齐引擎和附加功能；参数为空时保留已有值。
+     */
+    public void updateConnection(String callId, CountDownLatch countDownLatch, String asrEngineName,
+                                 JSONObject asrOptions) {
         if (!mrcpCallDataConcurrentHashMap.containsKey(callId)) {
             MrcpCallData mrcpCallData = new MrcpCallData();
             mrcpCallData.setCallId(callId);
@@ -55,11 +61,17 @@ public class MrcpManage {
             if (asrEngineName != null) {
                 mrcpCallData.setAsrEngineName(asrEngineName);
             }
+            if (asrOptions != null) {
+                mrcpCallData.setAsrOptions(asrOptions);
+            }
             mrcpCallDataConcurrentHashMap.put(callId, mrcpCallData);
         } else {
             MrcpCallData mrcpCallData = mrcpCallDataConcurrentHashMap.get(callId);
             if (asrEngineName != null) {
                 mrcpCallData.setAsrEngineName(asrEngineName);
+            }
+            if (asrOptions != null) {
+                mrcpCallData.setAsrOptions(asrOptions);
             }
             // sip等待client连接情况，ASR引擎参数写入完成后放行等待
             if (mrcpCallData.getSipLatch() != null) {
@@ -123,6 +135,17 @@ public class MrcpManage {
             return null;
         }
         return mrcpCallDataConcurrentHashMap.get(callId).getAsrEngineName();
+    }
+
+    /**
+     * 获取本次通话的ASR附加功能，未传入时返回null，由Processor沿用配置文件默认值。
+     */
+    public JSONObject getAsrOptions(String callId) {
+        if (!mrcpCallDataConcurrentHashMap.containsKey(callId)) {
+            log.error("getAsrOptions error, callId:{} not exist", callId);
+            return null;
+        }
+        return mrcpCallDataConcurrentHashMap.get(callId).getAsrOptions();
     }
 
     public TtsHandler getTtsHandler(String callId) {

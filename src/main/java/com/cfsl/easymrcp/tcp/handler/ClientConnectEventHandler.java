@@ -26,6 +26,7 @@ public class ClientConnectEventHandler implements MrcpEventHandler {
     public TcpResponse handleEvent(MrcpEvent event, TcpClientNotifier tcpClientNotifier) {
         String id = event.getId();
         JSONObject connectParams = JSON.parseObject(event.getData());
+        JSONObject asrOptions = parseAsrOptions(connectParams);
         boolean spyMode = connectParams != null && "spy".equals(connectParams.getString("Type"));
 
         if (spyMode) {
@@ -36,7 +37,7 @@ public class ClientConnectEventHandler implements MrcpEventHandler {
                 log.error("spy模式连接缺少AsrEngine参数, id: {}", id);
                 return TcpResponse.error(id, "spy模式连接必须指定AsrEngine参数");
             }
-            mrcpManage.updateConnection(id, null, asrEngineName);
+            mrcpManage.updateConnection(id, null, asrEngineName, asrOptions);
             mrcpManage.setPushAsrRealtimeResult(id, false);
             // 启动spy模式，对某一路通话进行asr识别
             SipContext sipContext = SpringUtils.getBean(SipContext.class);
@@ -53,7 +54,7 @@ public class ClientConnectEventHandler implements MrcpEventHandler {
         }
 
         String asrEngineName = connectParams == null ? null : connectParams.getString("AsrEngine");
-        mrcpManage.updateConnection(id, null, asrEngineName);
+        mrcpManage.updateConnection(id, null, asrEngineName, asrOptions);
         if (connectParams != null && connectParams.getString("TtsEngine") != null) {
             // 设置TTS引擎和发音人
             String ttsEngineName = connectParams.getString("TtsEngine");
@@ -69,5 +70,30 @@ public class ClientConnectEventHandler implements MrcpEventHandler {
             }
         }
         return TcpResponse.success(id, "success");
+    }
+
+    /**
+     * 解析本次通话的ASR附加功能。
+     * 平台按字符串下发（JSON二次编码），直接转成JSON文本解析；
+     * 缺失、空串或非法JSON时返回null，由Processor沿用配置文件默认值，不阻断通话。
+     */
+    private static JSONObject parseAsrOptions(JSONObject connectParams) {
+        if (connectParams == null) {
+            return null;
+        }
+        Object raw = connectParams.get("AsrOptions");
+        if (raw == null) {
+            return null;
+        }
+        String text = raw.toString().trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return JSON.parseObject(text);
+        } catch (Exception e) {
+            log.warn("解析AsrOptions失败，将使用配置文件中的ASR默认参数, AsrOptions: {}", text);
+            return null;
+        }
     }
 }

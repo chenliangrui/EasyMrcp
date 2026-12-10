@@ -11,6 +11,8 @@ import com.cfsl.easymrcp.asr.funasr.FunAsrProcessor;
 import com.cfsl.easymrcp.asr.funasr.FunasrConfig;
 import com.cfsl.easymrcp.asr.tencentcloud.TxCloudAsrConfig;
 import com.cfsl.easymrcp.asr.tencentcloud.TxCloudAsrProcessor;
+import com.cfsl.easymrcp.asr.volcengine.VolcengineAsrConfig;
+import com.cfsl.easymrcp.asr.volcengine.transliterate.VolcengineTransliterateProcessor;
 import com.cfsl.easymrcp.asr.xfyun.XfyunAsrConfig;
 import com.cfsl.easymrcp.asr.xfyun.dictation.XfyunDictationAsrProcessor;
 import com.cfsl.easymrcp.asr.xfyun.transliterate.XfyunTransliterateAsrProcessor;
@@ -66,6 +68,8 @@ public class ProcessorCreator {
     XfyunTtsConfig xfyunTtsConfig;
     @Autowired
     TxCloudAsrConfig txCloudAsrConfig;
+    @Autowired
+    VolcengineAsrConfig volcengineAsrConfig;
     @Autowired
     TxCloudTtsConfig txCloudTtsConfig;
     @Autowired
@@ -140,6 +144,17 @@ public class ProcessorCreator {
                 ExampleAsrProcessor exampleProcessor = new ExampleAsrProcessor(exampleAsrConfig);
                 exampleProcessor.setConfig(exampleAsrConfig);
                 return exampleProcessor;
+            case EMConstant.VOLCENGINE:
+                // 豆包实时识别由服务端 VAD 分句，只支持长时间转写模式
+                if (ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE.equals(volcengineAsrConfig.getIdentifyPatterns())) {
+                    VolcengineTransliterateProcessor volcengineProcessor =
+                            new VolcengineTransliterateProcessor(volcengineAsrConfig);
+                    volcengineProcessor.setConfig(volcengineAsrConfig);
+                    return volcengineProcessor;
+                }
+                log.error("火山引擎 ASR 仅支持 transliterate 模式，当前配置为 {}",
+                        volcengineAsrConfig.getIdentifyPatterns());
+                break;
         }
         return null;
     }

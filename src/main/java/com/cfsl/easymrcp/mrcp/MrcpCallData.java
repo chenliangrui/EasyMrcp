@@ -1,5 +1,6 @@
 package com.cfsl.easymrcp.mrcp;
 
+import com.alibaba.fastjson.JSONObject;
 import com.cfsl.easymrcp.asr.AsrHandler;
 import com.cfsl.easymrcp.tcp.MrcpEventWithCallback;
 import com.cfsl.easymrcp.tts.TtsHandler;
@@ -44,6 +45,14 @@ public class MrcpCallData {
     @Setter
     @Getter
     private String asrEngineName;
+
+    /**
+     * 本次通话的ASR附加功能，由EasyMrcp client在ClientConnect时传入，
+     * 建立ASR处理器时写入AsrHandler，各厂商Processor自行解释。
+     */
+    @Setter
+    @Getter
+    private JSONObject asrOptions;
 
     @Getter
     @Setter

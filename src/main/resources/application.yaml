@@ -7,7 +7,7 @@ sip:
   # sip服务器端口
   sipPort: 5060
 mrcp:
-  # 选择一个asr服务，目前已经集成：xfyun、funasr、aliyun-funasr、tencent-cloud
+  # 选择一个asr服务，目前已经集成：xfyun、funasr、aliyun-funasr、tencent-cloud、volcengine
   asrMode: aliyun-funasr
   # 选择一个tts服务，目前已经集成：xfyun、kokoro、tencent-cloud、aliyun
   ttsMode: xfyun
@@ -47,15 +47,15 @@ fs:
     # 是否启用FreeSWITCH注册
     enabled: true
     # FreeSWITCH服务器IP
-    server: 172.16.2.205
+    server: 172.16.2.208
     # FreeSWITCH SIP端口
     port: 5060
     # 注册用户名
     username: 1020
     # 注册密码
-    password: 1020
+    password: 2zTYeA2zThK5Xfor
     # 注册域
-    domain: 172.16.2.205
+    domain: 172.16.2.208
     # 注册间隔(秒)
     interval: 1800
 # TCP服务器配置
@@ -79,7 +79,7 @@ audio:
   # EasyMrcp 直接从 OSS 下载已发布录音，不经过平台签名接口
   oss:
     # 是否启用 OSS 录音下载；关闭或下载失败时回退到原有实时 TTS
-    enabled: true
+    enabled: false
     # OSS Endpoint，部署在同地域时建议使用内网地址
     endpoint:
     # 保存开场白录音的 OSS Bucket 名称
@@ -88,4 +88,4 @@ audio:
     access-key-id:
     access-key-secret:
     # 允许下载的 objectName 前缀
-    allowed-prefix: tts-cache/agent-speak/
+    allowed-prefix:
