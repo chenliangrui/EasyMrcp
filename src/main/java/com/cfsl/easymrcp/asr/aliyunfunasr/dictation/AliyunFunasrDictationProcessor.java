@@ -45,7 +45,7 @@ public class AliyunFunasrDictationProcessor extends AsrHandler {
         };
 
         // 生成只属于本次通话的配置副本，AsrOptions 覆盖项不写回 Spring 单例
-        AliyunFunasrConfig effectiveConfig = AliyunFunasrOptions.resolve(config, getAsrOptions(), false);
+        AliyunFunasrConfig effectiveConfig = AliyunFunasrOptions.resolve(config, getAsrOptions());
         wsClient = new AliyunFunasrDictationWsClient(
                 effectiveConfig,
                 UUID.randomUUID().toString(),

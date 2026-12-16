@@ -47,8 +47,8 @@ public class AliyunFunasrTransliterateProcessor extends AsrHandler {
             }
         };
 
-        // 生成只属于本次通话的配置副本；实时转写允许覆盖服务端句尾静音
-        AliyunFunasrConfig effectiveConfig = AliyunFunasrOptions.resolve(config, getAsrOptions(), true);
+        // 生成只属于本次通话的配置副本；两种模式都按通话级配置覆盖服务端句尾静音
+        AliyunFunasrConfig effectiveConfig = AliyunFunasrOptions.resolve(config, getAsrOptions());
         wsClient = new AliyunFunasrTransliterateWsClient(
                 effectiveConfig,
                 UUID.randomUUID().toString(),

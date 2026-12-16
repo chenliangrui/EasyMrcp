@@ -44,6 +44,12 @@ public class VolcengineDictationProcessor extends AsrHandler {
     private static final String OPTION_DDC = "volcengineDdc";
     /** 是否返回分句信息。 */
     private static final String OPTION_SHOW_UTTERANCES = "volcengineShowUtterances";
+    /** 说话人分离开关（布尔）。 */
+    private static final String OPTION_SPEAKER_DIARIZATION = "speakerDiarization";
+    /** 服务端VAD静音判停阈值，单位毫秒。 */
+    private static final String OPTION_MAX_SENTENCE_SILENCE = "maxSentenceSilence";
+    /** 服务端VAD静音判停阈值默认值，与官方文档保持一致。 */
+    private static final int DEFAULT_END_WINDOW_SIZE_MS = 800;
 
     private final VolcengineAsrConfig config;
     private final WebSocketFactory webSocketFactory;
@@ -91,7 +97,9 @@ public class VolcengineDictationProcessor extends AsrHandler {
         Boolean itn = reader.bool(OPTION_ITN, config.getEnableItn());
         Boolean ddc = reader.bool(OPTION_DDC, config.getEnableDdc());
         Boolean showUtterances = reader.bool(OPTION_SHOW_UTTERANCES, config.getShowUtterances());
-        log.info("豆包一句话识别配置: url={}, apiKey={}, resourceId={}, 语言={}, 标点={}, ITN={}, DDC={}, 分句={}, 热词={}, 16k重采样={}, callId={}",
+        Boolean enableSpeakerInfo = reader.bool(OPTION_SPEAKER_DIARIZATION, config.getEnableSpeakerInfo());
+        Integer silenceDurationMs = resolveSilenceDurationMs(reader);
+        log.info("豆包一句话识别配置: url={}, apiKey={}, resourceId={}, 语言={}, 标点={}, ITN={}, DDC={}, 分句={}, 说话人分离={}, 静音判停={}ms, 热词={}, 16k重采样={}, callId={}",
                 url,
                 apiKey.isEmpty() ? "未配置" : "已配置(长度=" + apiKey.length() + ")",
                 resourceId,
@@ -100,6 +108,8 @@ public class VolcengineDictationProcessor extends AsrHandler {
                 itn,
                 ddc,
                 showUtterances,
+                enableSpeakerInfo,
+                silenceDurationMs,
                 keywords,
                 "upsample8kTo16k".equals(config.getReSample()),
                 getCallId());
@@ -122,7 +132,11 @@ public class VolcengineDictationProcessor extends AsrHandler {
                 punctuation,
                 itn,
                 ddc,
-                showUtterances
+                showUtterances,
+                enableSpeakerInfo,
+                silenceDurationMs,
+                getInterruptEnable(),
+                getPushAsrRealtimeResult()
         );
         OkHttpClient thisClient = webSocketFactory.createClient();
         // 一句话连接拿到结果后即关闭，这里同时释放本次连接占用的 HTTP 客户端资源
@@ -190,6 +204,23 @@ public class VolcengineDictationProcessor extends AsrHandler {
         }
         log.info("回收上一条空闲的豆包一句话识别连接, callId={}", getCallId());
         previous.close("空闲连接回收");
+    }
+
+    /**
+     * 解析本次通话的静音判停阈值，映射为服务端 end_window_size 参数。
+     * 未配置或超出官方范围 [300, 5000] 时使用默认值 800ms。
+     */
+    private Integer resolveSilenceDurationMs(AsrOptionReader reader) {
+        Integer value = reader.integer(OPTION_MAX_SENTENCE_SILENCE, config.getSilenceDurationMs());
+        if (value == null) {
+            return DEFAULT_END_WINDOW_SIZE_MS;
+        }
+        if (value < 300 || value > 5000) {
+            log.warn("豆包一句话识别静音阈值超出范围[300,5000]，使用默认值{}, callId={}, value={}",
+                    DEFAULT_END_WINDOW_SIZE_MS, getCallId(), value);
+            return DEFAULT_END_WINDOW_SIZE_MS;
+        }
+        return value;
     }
 
     /**

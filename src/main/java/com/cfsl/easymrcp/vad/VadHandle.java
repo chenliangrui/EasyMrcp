@@ -32,7 +32,7 @@ public class VadHandle {
 
     private final int sampleRate;
     // 本次通话的静音超时时长（毫秒），每通电话独立，互不影响
-    private final int minSilenceDurationMs;
+    private volatile int minSilenceDurationMs;
     private SlieroVadDetector vadDetector;
     @Getter
     private Boolean isSpeaking = false;
@@ -79,16 +79,23 @@ public class VadHandle {
 
     /**
      * 设置Speech-Complete-Timeout参数
-     * 注意：新版VAD不支持动态修改此参数，需要重新初始化
+     * 支持在VAD初始化后动态更新静音超时时长，无需重建检测器
      *
      * @param speechCompleteTimeoutMs 静音超时时长（毫秒）
      */
     public void setSpeechCompleteTimeout(Long speechCompleteTimeoutMs) {
-        if (speechCompleteTimeoutMs != null && speechCompleteTimeoutMs > 0
-                && speechCompleteTimeoutMs.intValue() != minSilenceDurationMs) {
-            log.warn("VadHandleNew does not support dynamic Speech-Complete-Timeout modification. " +
-                    "Please reinitialize with new timeout value.");
+        if (speechCompleteTimeoutMs == null || speechCompleteTimeoutMs <= 0) {
+            return;
         }
+        int newTimeout = speechCompleteTimeoutMs.intValue();
+        if (newTimeout == minSilenceDurationMs) {
+            return;
+        }
+        this.minSilenceDurationMs = newTimeout;
+        if (vadDetector != null) {
+            vadDetector.setMinSilenceDurationMs(newTimeout);
+        }
+        log.info("Updated Speech-Complete-Timeout for VAD dynamically: {} ms", newTimeout);
     }
 
     private void initVad() {

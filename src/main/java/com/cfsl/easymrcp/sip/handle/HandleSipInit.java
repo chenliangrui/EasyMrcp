@@ -169,12 +169,13 @@ public class HandleSipInit {
             asrHandler.setCallId(customHeaderUUID);
             // 本次通话的ASR附加功能随连接参数下发，按会话写入处理器，由各厂商Processor自行解释
             asrHandler.setAsrOptions(mrcpManage.getAsrOptions(customHeaderUUID));
+            // 打断开关和实时结果推送标记必须在 create 前绑定，否则 Processor 在 create 中创建的客户端会拿到空引用
+            asrHandler.setInterruptEnable(mrcpManage.getInterruptEnable(customHeaderUUID));
+            asrHandler.getPushAsrRealtimeResult().set(Boolean.TRUE.equals(mrcpManage.getPushAsrRealtimeResult(customHeaderUUID)));
             asrHandler.create(remoteHost, remotePort, mediaType, frameBytes, sendIntervalMs);
             asrHandler.receive();
             // 向mrcp业务中写入asrHandler，此时已经明确callId，等待tcp连接发送uuid
             mrcpManage.addNewAsr(customHeaderUUID, asrHandler);
-            asrHandler.setInterruptEnable(mrcpManage.getInterruptEnable(customHeaderUUID));
-            asrHandler.getPushAsrRealtimeResult().set(mrcpManage.getPushAsrRealtimeResult(customHeaderUUID) != null);
             return asrHandler;
         } catch (Exception e) {
             log.error("初始化ASR失败，请查看相关配置是否正确", e);

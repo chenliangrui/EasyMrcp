@@ -60,7 +60,10 @@ public class VolcengineAsrConfig extends AsrConfig {
     /** 一句话识别是否返回分句信息（show_utterances）。 */
     private Boolean showUtterances;
 
-    /** 服务端 VAD 句尾静音阈值，单位毫秒。 */
+    /**
+     * 服务端 VAD 静音判停阈值，单位毫秒。
+     * 实时转写映射为 turn_detection.silence_duration_ms，一句话识别映射为 end_window_size。
+     */
     private Integer silenceDurationMs;
 
     /** 是否开启文本规范化。 */
@@ -75,7 +78,10 @@ public class VolcengineAsrConfig extends AsrConfig {
     /** 是否返回字词时间戳。 */
     private Boolean showWordsTimestamps;
 
-    /** 是否开启说话人分离，结果在最终转写事件的 extension.segments 中返回。 */
+    /**
+     * 是否开启说话人分离，结果在分句/转写结果中返回。
+     * 实时转写映射为 enable_speaker_info，一句话识别映射为 enable_speaker_info 并自动开启 show_utterances。
+     */
     private Boolean enableSpeakerInfo;
 
     /** 说话人分离版本参数，官方实时链路示例值为 2。 */

@@ -112,8 +112,8 @@ class AliyunFunasrDictationProcessorTests {
         assertEquals("en", parameters.getAsJsonArray("language_hints").get(0).getAsString());
         assertTrue(parameters.get("multi_threshold_mode_enabled").getAsBoolean());
         assertEquals(0.25d, parameters.get("speech_noise_threshold").getAsDouble(), 0.0001d);
-        // 一句话识别由本地 VAD 分句，不覆盖服务端句尾静音
-        assertEquals(900, parameters.get("max_sentence_silence").getAsInt());
+        // 一句话识别也按通话级配置下发服务端句尾静音，本地 VAD 断句由 SpeechCompleteTimeout 控制
+        assertEquals(3000, parameters.get("max_sentence_silence").getAsInt());
         assertFalse(parameters.has("semantic_punctuation_enabled"));
     }
 

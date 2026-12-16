@@ -20,12 +20,11 @@ public final class AliyunFunasrOptions {
     /**
      * 生成本次通话使用的配置副本。
      *
-     * @param base                     Spring 单例配置
-     * @param options                  通话级附加功能
-     * @param withMaxSentenceSilence  一句话识别由本地 VAD 分句，只有实时转写才覆盖句尾静音
+     * @param base    Spring 单例配置
+     * @param options 通话级附加功能
      * @return 只属于本次通话的配置副本
      */
-    public static AliyunFunasrConfig resolve(AliyunFunasrConfig base, JSONObject options, boolean withMaxSentenceSilence) {
+    public static AliyunFunasrConfig resolve(AliyunFunasrConfig base, JSONObject options) {
         AliyunFunasrConfig effective = new AliyunFunasrConfig();
         if (base != null) {
             BeanUtils.copyProperties(base, effective);
@@ -55,14 +54,13 @@ public final class AliyunFunasrOptions {
             }
         }
 
-        if (withMaxSentenceSilence) {
-            Double maxSentenceSilence = reader.number("aliyunMaxSentenceSilence");
-            if (maxSentenceSilence != null) {
-                if (maxSentenceSilence >= 200.0d && maxSentenceSilence <= 6000.0d) {
-                    effective.setMaxSentenceSilence((int) Math.round(maxSentenceSilence));
-                } else {
-                    log.warn("阿里云 FunASR 句尾静音超出范围，忽略该值: key=aliyunMaxSentenceSilence, value={}", maxSentenceSilence);
-                }
+        // 一句话识别与实时转写都按通话级配置覆盖服务端句尾静音
+        Double maxSentenceSilence = reader.number("aliyunMaxSentenceSilence");
+        if (maxSentenceSilence != null) {
+            if (maxSentenceSilence >= 200.0d && maxSentenceSilence <= 6000.0d) {
+                effective.setMaxSentenceSilence((int) Math.round(maxSentenceSilence));
+            } else {
+                log.warn("阿里云 FunASR 句尾静音超出范围，忽略该值: key=aliyunMaxSentenceSilence, value={}", maxSentenceSilence);
             }
         }
         return effective;

@@ -2,8 +2,10 @@ package com.cfsl.easymrcp.asr.volcengine.dictation;
 
 import com.cfsl.easymrcp.asr.ASRConstant;
 import com.cfsl.easymrcp.asr.volcengine.VolcengineAsrConfig;
+import com.cfsl.easymrcp.common.EMConstant;
 import com.cfsl.easymrcp.mrcp.AsrCallback;
 import com.cfsl.easymrcp.utils.ReSample;
+import com.cfsl.easymrcp.utils.SipUtils;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -88,6 +90,14 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
     private final Boolean ddc;
     /** 本次通话生效的分句开关，null时回退配置文件。 */
     private final Boolean showUtterances;
+    /** 是否开启说话人分离，优先取本次通话的AsrOptions。 */
+    private final Boolean enableSpeakerInfo;
+    /** 服务端VAD静音判停阈值（end_window_size），单位毫秒，优先取本次通话的AsrOptions。 */
+    private final Integer silenceDurationMs;
+    /** 是否允许中间识别结果触发打断。 */
+    private final AtomicBoolean interruptEnable;
+    /** 是否实时推送中间识别结果供前端展示。 */
+    private final AtomicBoolean pushAsrRealtimeResult;
     /** RTP 层已经做过 8k->16k 重采样，这里不再重复重采样。 */
     private final boolean resampled;
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
@@ -112,6 +122,10 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
     private volatile long sentBytes;
     private volatile long vendorDurationMs;
     private volatile Runnable releaseTask;
+    /** 本句是否还能用中间结果触发一次打断，收到最终结果后重置。 */
+    private boolean paragraphOpen = true;
+    /** 说话人分离先写死：锁定的本通电话第一个说话人。 */
+    private String firstSpeaker;
 
     public VolcengineNostreamWsClient(
             VolcengineAsrConfig config,
@@ -124,7 +138,11 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
             Boolean punctuation,
             Boolean itn,
             Boolean ddc,
-            Boolean showUtterances) {
+            Boolean showUtterances,
+            Boolean enableSpeakerInfo,
+            Integer silenceDurationMs,
+            AtomicBoolean interruptEnable,
+            AtomicBoolean pushAsrRealtimeResult) {
         this.config = config;
         this.callId = callId;
         this.callback = callback;
@@ -136,6 +154,10 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
         this.itn = itn;
         this.ddc = ddc;
         this.showUtterances = showUtterances;
+        this.enableSpeakerInfo = enableSpeakerInfo;
+        this.silenceDurationMs = silenceDurationMs;
+        this.interruptEnable = interruptEnable;
+        this.pushAsrRealtimeResult = pushAsrRealtimeResult;
         this.resampled = "upsample8kTo16k".equals(config.getReSample());
     }
 
@@ -385,28 +407,190 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
         if (durationMs > 0) {
             vendorDurationMs = durationMs;
         }
-        String text = result == null ? null : getString(result, "text");
+        String rawText = result == null ? null : getString(result, "text");
+        if (isBlank(rawText)) {
+            // 部分中间结果只在 utterances 中返回文本，这里兜底拼接，避免中间内容被丢弃
+            rawText = joinUtteranceTexts(result);
+        }
+        // 空文本的音频回执帧较多，仅在调试日志中输出；有文本或最后一包时输出完整报文
+        if (!isBlank(rawText) || lastFrame) {
+            log.info("火山一句话识别收到识别报文, callId={}, lastFrame={}, message={}", callId, lastFrame, message);
+        } else {
+            log.debug("火山一句话识别音频回执, callId={}, lastFrame={}, message={}", callId, lastFrame, message);
+        }
         logSpeakerUtterances(result);
-        if (text != null && !text.trim().isEmpty()) {
-            String segment = text.trim();
+        // 开启说话人分离时按第一个说话人过滤文本，未返回说话人标签时回退完整文本
+        String filteredText = resolveFirstSpeakerText(result, rawText);
+        if (filteredText != null && !filteredText.trim().isEmpty()) {
+            String segment = filteredText.trim();
             String current = resultText.toString();
             if (!current.isEmpty() && segment.startsWith(current)) {
                 // 服务端返回的是累计文本，直接替换，避免同一句被拼接两次
+                resultText.setLength(0);
+                resultText.append(segment);
+            } else if (!current.isEmpty() && current.startsWith(segment)) {
+                // 说话人过滤后最终文本可能比中间累计文本短，最终结果直接以过滤结果为准
                 resultText.setLength(0);
                 resultText.append(segment);
             } else if (!current.equals(segment)) {
                 // 超过 15s 的音频会按段返回文本，这里按顺序拼接
                 resultText.append(segment);
             }
-            log.info("火山一句话识别分句结果, callId={}, text={}", callId, segment);
+            if (lastFrame) {
+                log.info("火山一句话识别最终结果, callId={}, text={}", callId, segment);
+            } else if (isIntermediateResult(result, rawText)) {
+                log.info("火山一句话识别中间结果, callId={}, text={}", callId, segment);
+                handleIntermediateResult(segment);
+            } else {
+                // definite=true 的分句结果已经稳定，不能再作为中间结果打断或实时推送
+                log.info("火山一句话识别分句最终结果, callId={}, text={}", callId, segment);
+            }
         }
         if (lastFrame) {
+            paragraphOpen = true;
             finish("收到最后一包结果");
         }
     }
 
+    /**
+     * 判断非最后一包响应是否属于真正的中间结果。
+     * 火山返回的 utterances 中 definite=true 表示该分句已最终确定，这类结果即使还没收到最后一包也不能按中间结果处理。
+     */
+    private boolean isIntermediateResult(JsonObject result, String text) {
+        if (isBlank(text)) {
+            return false;
+        }
+        JsonArray utterances = result == null ? null : getArray(result, "utterances");
+        if (utterances == null || utterances.size() == 0) {
+            // 没有分句信息时，非最后一包的文本按中间结果处理
+            return true;
+        }
+        boolean hasDefinite = false;
+        boolean hasNonDefiniteText = false;
+        for (JsonElement element : utterances) {
+            if (element == null || !element.isJsonObject()) {
+                continue;
+            }
+            JsonObject utterance = element.getAsJsonObject();
+            if ("true".equalsIgnoreCase(getString(utterance, "definite"))) {
+                hasDefinite = true;
+            } else if (!isBlank(getString(utterance, "text"))) {
+                hasNonDefiniteText = true;
+            }
+        }
+        if (hasNonDefiniteText) {
+            return true;
+        }
+        if (hasDefinite) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * 处理非最后一包的中间识别结果：按需触发打断并推送实时结果给前端。
+     * 同段只打断一次，最终结果只走 Result 回调，避免前端重复展示。
+     */
+    private void handleIntermediateResult(String text) {
+        if (paragraphOpen && Boolean.TRUE.equals(config.getInterruptEnabled()) && isEnabled(interruptEnable)) {
+            callback.apply(ASRConstant.Interrupt, text, 0L);
+            paragraphOpen = false;
+            log.info("火山一句话识别触发打断回调, callId={}, text={}", callId, text);
+        }
+        if (isEnabled(pushAsrRealtimeResult)) {
+            SipUtils.sendAsrRealTimeResultEvent(callId, EMConstant.VOLCENGINE, text);
+            log.info("火山一句话识别实时结果已推送, callId={}, text={}", callId, text);
+        }
+    }
+
+    private boolean showUtterancesEnabled() {
+        if (Boolean.TRUE.equals(enableSpeakerInfo)) {
+            // 开启说话人分离时必须同时返回分句信息，否则拿不到说话人标签
+            return true;
+        }
+        Boolean configured = showUtterances != null ? showUtterances : config.getShowUtterances();
+        return Boolean.TRUE.equals(configured);
+    }
+
+    /**
+     * 说话人分析先写死：以本通电话第一个出现的说话人为准，只返回该说话人的文本。
+     * 未开启说话人分离、未返回 utterances 或 utterances 中没有说话人标签时，沿用完整识别文本。
+     */
+    private String resolveFirstSpeakerText(JsonObject result, String fallbackText) {
+        if (!Boolean.TRUE.equals(enableSpeakerInfo) || result == null) {
+            return fallbackText;
+        }
+        JsonArray utterances = getArray(result, "utterances");
+        if (utterances == null || utterances.size() == 0) {
+            return fallbackText;
+        }
+        String speaker = firstSpeaker;
+        boolean hasSpeakerLabel = false;
+        StringBuilder text = new StringBuilder();
+        for (JsonElement element : utterances) {
+            if (element == null || !element.isJsonObject()) {
+                continue;
+            }
+            JsonObject utterance = element.getAsJsonObject();
+            String speakerId = utteranceSpeaker(utterance);
+            if (isBlank(speakerId)) {
+                continue;
+            }
+            hasSpeakerLabel = true;
+            if (speaker == null) {
+                speaker = speakerId;
+                firstSpeaker = speaker;
+                log.info("火山一句话识别说话人分析: 锁定第一个说话人, callId={}, speaker={}", callId, speaker);
+            }
+            if (!speaker.equals(speakerId)) {
+                log.info("火山一句话识别说话人分析: 忽略非第一说话人文本, callId={}, firstSpeaker={}, speaker={}, text={}",
+                        callId, speaker, speakerId, getString(utterance, "text"));
+                continue;
+            }
+            String utteranceText = getString(utterance, "text");
+            if (utteranceText != null && !utteranceText.trim().isEmpty()) {
+                text.append(utteranceText);
+            }
+        }
+        if (!hasSpeakerLabel) {
+            return fallbackText;
+        }
+        return text.toString();
+    }
+
+    private String utteranceSpeaker(JsonObject utterance) {
+        // 一句话识别的 speaker_id 位于 utterances[].additions 中，兼容直接放在 utterance 上的结构
+        JsonObject additions = getObject(utterance, "additions");
+        String speaker = additions == null ? null : getString(additions, "speaker_id");
+        if (isBlank(speaker)) {
+            speaker = getString(utterance, "speaker_id");
+        }
+        return isBlank(speaker) ? getString(utterance, "speaker") : speaker;
+    }
+
+    private String joinUtteranceTexts(JsonObject result) {
+        if (result == null) {
+            return null;
+        }
+        JsonArray utterances = getArray(result, "utterances");
+        if (utterances == null || utterances.size() == 0) {
+            return null;
+        }
+        StringBuilder text = new StringBuilder();
+        for (JsonElement element : utterances) {
+            if (element == null || !element.isJsonObject()) {
+                continue;
+            }
+            String utteranceText = getString(element.getAsJsonObject(), "text");
+            if (utteranceText != null && !utteranceText.trim().isEmpty()) {
+                text.append(utteranceText);
+            }
+        }
+        return text.length() == 0 ? null : text.toString();
+    }
+
     private void logSpeakerUtterances(JsonObject result) {
-        if (result == null || !Boolean.TRUE.equals(config.getShowUtterances())) {
+        if (result == null || !showUtterancesEnabled()) {
             return;
         }
         JsonArray utterances = getArray(result, "utterances");
@@ -418,13 +602,18 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
                 continue;
             }
             JsonObject utterance = element.getAsJsonObject();
-            log.info("火山一句话识别分句, callId={}, definite={}, start={}ms, end={}ms, text={}",
+            log.info("火山一句话识别分句, callId={}, definite={}, speaker={}, start={}ms, end={}ms, text={}",
                     callId,
                     getString(utterance, "definite"),
+                    utteranceSpeaker(utterance),
                     getString(utterance, "start_time"),
                     getString(utterance, "end_time"),
                     getString(utterance, "text"));
         }
+    }
+
+    private boolean isEnabled(AtomicBoolean flag) {
+        return flag != null && flag.get();
     }
 
     private void handleErrorFrame(byte[] data, int headerSize) {
@@ -516,7 +705,12 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
         addBoolean(request, "enable_itn", itn != null ? itn : config.getEnableItn());
         addBoolean(request, "enable_punc", punctuation != null ? punctuation : config.getEnablePunc());
         addBoolean(request, "enable_ddc", ddc != null ? ddc : config.getEnableDdc());
-        addBoolean(request, "show_utterances", showUtterances != null ? showUtterances : config.getShowUtterances());
+        addBoolean(request, "show_utterances", showUtterancesEnabled());
+        // 说话人分离开关，开启后服务端在 utterances 分句中返回 speaker_id
+        addBoolean(request, "enable_speaker_info", enableSpeakerInfo);
+        // VAD 静音判停阈值，对应一句话识别的 end_window_size 参数
+        addInteger(request, "end_window_size",
+                silenceDurationMs != null ? silenceDurationMs : config.getSilenceDurationMs());
 
         JsonObject context = buildCorpusContext();
         if (context != null) {
@@ -678,6 +872,12 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
     }
 
     private void addBoolean(JsonObject target, String key, Boolean value) {
+        if (value != null) {
+            target.addProperty(key, value);
+        }
+    }
+
+    private void addInteger(JsonObject target, String key, Integer value) {
         if (value != null) {
             target.addProperty(key, value);
         }

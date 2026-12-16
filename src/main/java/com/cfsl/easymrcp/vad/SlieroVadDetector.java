@@ -28,8 +28,8 @@ public class SlieroVadDetector {
     private final float endThreshold;
     // 音频采样率，只支持8000或16000
     private final int samplingRate;
-    // 判定语音结束需要持续静音的采样点数
-    private final float minSilenceSamples;
+    // 判定语音结束需要持续静音的采样点数，支持通话中动态调整
+    private volatile float minSilenceSamples;
     // 语音起止点前后补偿的采样点数
     private final float speechPadSamples;
     // 能量阈值最小下限：energyThreshold不会低于该值，避免安静环境下阈值过低
@@ -102,6 +102,18 @@ public class SlieroVadDetector {
         this.resultMap = new HashMap<>(3);
         // 初始化检测状态
         reset();
+    }
+
+    /**
+     * 动态更新判定语音结束需要持续静音的时长
+     *
+     * @param minSilenceDurationMs 静音时长（毫秒）
+     */
+    public void setMinSilenceDurationMs(int minSilenceDurationMs) {
+        if (minSilenceDurationMs <= 0) {
+            return;
+        }
+        this.minSilenceSamples = samplingRate * minSilenceDurationMs / 1000f;
     }
 
     /**
