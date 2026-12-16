@@ -25,7 +25,7 @@ class ClientConnectEventHandlerTests {
 
         handler.handleEvent(event, mock(TcpClientNotifier.class));
 
-        verify(mrcpManage).updateConnection("call-1", null, "funasr", null);
+        verify(mrcpManage).updateConnection("call-1", null, "funasr", null, null);
     }
 
     @Test
@@ -39,7 +39,31 @@ class ClientConnectEventHandlerTests {
         handler.handleEvent(event, mock(TcpClientNotifier.class));
 
         JSONObject expectedOptions = JSONObject.parseObject("{\"speakerDiarization\":true}");
-        verify(mrcpManage).updateConnection("call-1", null, "volcengine", expectedOptions);
+        verify(mrcpManage).updateConnection("call-1", null, "volcengine", null, expectedOptions);
+    }
+
+    @Test
+    void clientConnectShouldSaveAsrPatternForCurrentCall() {
+        MrcpManage mrcpManage = mock(MrcpManage.class);
+        ClientConnectEventHandler handler = new ClientConnectEventHandler(mrcpManage);
+        MrcpEvent event = new MrcpEvent("call-1", null, TcpEventType.ClientConnect,
+                "{\"AsrEngine\":\"volcengine\",\"AsrPattern\":\" dictation \",\"AsrOptions\":\"{}\"}");
+
+        handler.handleEvent(event, mock(TcpClientNotifier.class));
+
+        verify(mrcpManage).updateConnection("call-1", null, "volcengine", "dictation", JSONObject.parseObject("{}"));
+    }
+
+    @Test
+    void clientConnectShouldIgnoreUnknownAsrPatternAndKeepConfigDefault() {
+        MrcpManage mrcpManage = mock(MrcpManage.class);
+        ClientConnectEventHandler handler = new ClientConnectEventHandler(mrcpManage);
+        MrcpEvent event = new MrcpEvent("call-1", null, TcpEventType.ClientConnect,
+                "{\"AsrEngine\":\"volcengine\",\"AsrPattern\":\"translate\"}");
+
+        handler.handleEvent(event, mock(TcpClientNotifier.class));
+
+        verify(mrcpManage).updateConnection("call-1", null, "volcengine", null, null);
     }
 
     @Test
@@ -52,6 +76,6 @@ class ClientConnectEventHandlerTests {
         TcpResponse response = handler.handleEvent(event, mock(TcpClientNotifier.class));
 
         assertEquals(500, response.getCode());
-        verify(mrcpManage, never()).updateConnection(anyString(), any(), any(), any());
+        verify(mrcpManage, never()).updateConnection(anyString(), any(), any(), any(), any());
     }
 }

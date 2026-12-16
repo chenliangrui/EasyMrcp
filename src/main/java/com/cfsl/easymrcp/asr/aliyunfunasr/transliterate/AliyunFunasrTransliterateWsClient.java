@@ -196,10 +196,9 @@ public class AliyunFunasrTransliterateWsClient extends WebSocketListener {
             addString(parameters, "format", config.getFormat());
             addInteger(parameters, "sample_rate", config.getSampleRate());
             addInteger(parameters, "max_sentence_silence", config.getMaxSentenceSilence());
-            addString(parameters, "vocabulary_id", config.getVocabularyId());
             addLanguageHints(parameters, config.getLanguageHints());
-            addBoolean(parameters, "semantic_punctuation_enabled", config.getSemanticPunctuationEnabled());
-            addBoolean(parameters, "heartbeat", config.getHeartbeat());
+            addBoolean(parameters, "multi_threshold_mode_enabled", config.getMultiThresholdModeEnabled());
+            addDouble(parameters, "speech_noise_threshold", config.getSpeechNoiseThreshold());
         }
         payload.add("parameters", parameters);
         payload.add("input", new JsonObject());
@@ -264,6 +263,12 @@ public class AliyunFunasrTransliterateWsClient extends WebSocketListener {
     }
 
     private void addBoolean(JsonObject target, String key, Boolean value) {
+        if (value != null) {
+            target.addProperty(key, value);
+        }
+    }
+
+    private void addDouble(JsonObject target, String key, Double value) {
         if (value != null) {
             target.addProperty(key, value);
         }

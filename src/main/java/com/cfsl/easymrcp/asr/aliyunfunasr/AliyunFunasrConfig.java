@@ -30,12 +30,12 @@ public class AliyunFunasrConfig extends AsrConfig {
     private Integer sampleRate;
     /** 服务端句尾静音时长，单位毫秒。 */
     private Integer maxSentenceSilence;
-    /** 可选热词表 ID。 */
-    private String vocabularyId;
     /** 语言提示，多个值时用逗号分隔。 */
     private String languageHints;
-    /** 是否由服务端补全语义标点。 */
+    /** 是否由服务端补全语义标点。Fun-ASR run-task 不再下发该参数，仅保留用于兼容存量配置文件。 */
     private Boolean semanticPunctuationEnabled;
-    /** 是否开启服务端心跳事件。 */
-    private Boolean heartbeat;
+    /** 是否启用服务端多阈值断句，对应 run-task 参数 multi_threshold_mode_enabled。 */
+    private Boolean multiThresholdModeEnabled;
+    /** 语音/噪音判定阈值，范围 -1.0 到 1.0，对应 run-task 参数 speech_noise_threshold。 */
+    private Double speechNoiseThreshold;
 }

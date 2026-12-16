@@ -1,7 +1,7 @@
 package com.cfsl.easymrcp.asr.volcengine.dictation;
 
-import com.alibaba.fastjson.JSONObject;
 import com.cfsl.easymrcp.asr.AsrHandler;
+import com.cfsl.easymrcp.asr.AsrOptionReader;
 import com.cfsl.easymrcp.asr.volcengine.VolcengineAsrConfig;
 import com.cfsl.easymrcp.mrcp.AsrCallback;
 import lombok.extern.slf4j.Slf4j;
@@ -34,6 +34,16 @@ public class VolcengineDictationProcessor extends AsrHandler {
 
     // 本对接支持的AsrOptions key，与实时转写保持一致的约定
     private static final String OPTION_HOTWORD_DATA = "hotwordData";
+    /** 识别语种，仅一句话识别支持，如 zh-CN、en-US。 */
+    private static final String OPTION_LANGUAGE = "volcengineLanguage";
+    /** 是否返回标点。 */
+    private static final String OPTION_PUNCTUATION = "volcenginePunctuation";
+    /** 是否启用顺滑（ITN）。 */
+    private static final String OPTION_ITN = "volcengineItn";
+    /** 是否启用语义顺滑（DDC）。 */
+    private static final String OPTION_DDC = "volcengineDdc";
+    /** 是否返回分句信息。 */
+    private static final String OPTION_SHOW_UTTERANCES = "volcengineShowUtterances";
 
     private final VolcengineAsrConfig config;
     private final WebSocketFactory webSocketFactory;
@@ -74,11 +84,22 @@ public class VolcengineDictationProcessor extends AsrHandler {
                 ? DEFAULT_RESOURCE_ID
                 : config.getResourceId().trim();
         String keywords = resolveKeywords();
-        log.info("豆包一句话识别配置: url={}, apiKey={}, resourceId={}, 语言={}, 热词={}, 16k重采样={}, callId={}",
+        // 本次通话生效的豆包参数：AsrOptions 优先，为空或类型不匹配时沿用配置文件
+        AsrOptionReader reader = AsrOptionReader.of(getAsrOptions(), "豆包一句话识别", getCallId());
+        String language = reader.string(OPTION_LANGUAGE, config.getLanguage());
+        Boolean punctuation = reader.bool(OPTION_PUNCTUATION, config.getEnablePunc());
+        Boolean itn = reader.bool(OPTION_ITN, config.getEnableItn());
+        Boolean ddc = reader.bool(OPTION_DDC, config.getEnableDdc());
+        Boolean showUtterances = reader.bool(OPTION_SHOW_UTTERANCES, config.getShowUtterances());
+        log.info("豆包一句话识别配置: url={}, apiKey={}, resourceId={}, 语言={}, 标点={}, ITN={}, DDC={}, 分句={}, 热词={}, 16k重采样={}, callId={}",
                 url,
                 apiKey.isEmpty() ? "未配置" : "已配置(长度=" + apiKey.length() + ")",
                 resourceId,
-                config.getLanguage(),
+                language,
+                punctuation,
+                itn,
+                ddc,
+                showUtterances,
                 keywords,
                 "upsample8kTo16k".equals(config.getReSample()),
                 getCallId());
@@ -96,7 +117,12 @@ public class VolcengineDictationProcessor extends AsrHandler {
                 callbackProxy,
                 stop,
                 getCountDownLatch(),
-                keywords
+                keywords,
+                language,
+                punctuation,
+                itn,
+                ddc,
+                showUtterances
         );
         OkHttpClient thisClient = webSocketFactory.createClient();
         // 一句话连接拿到结果后即关闭，这里同时释放本次连接占用的 HTTP 客户端资源
@@ -171,15 +197,8 @@ public class VolcengineDictationProcessor extends AsrHandler {
      * 其他厂商专属的 option key 直接忽略。
      */
     private String resolveKeywords() {
-        String keywords = config.getKeywords();
-        JSONObject options = getAsrOptions();
-        if (options != null && options.containsKey(OPTION_HOTWORD_DATA)) {
-            String value = options.getString(OPTION_HOTWORD_DATA);
-            if (value != null && !value.trim().isEmpty()) {
-                return value.trim();
-            }
-        }
-        return keywords;
+        return AsrOptionReader.of(getAsrOptions(), "豆包一句话识别", getCallId())
+                .string(OPTION_HOTWORD_DATA, config.getKeywords());
     }
 
     private void shutdownClient(OkHttpClient okHttpClient) {

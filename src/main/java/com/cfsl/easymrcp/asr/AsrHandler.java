@@ -65,12 +65,24 @@ public abstract class AsrHandler implements MrcpConnection {
     protected CountDownLatch countDownLatch = new CountDownLatch(1);
     private VadHandle vadHandle;
 
-    public void setConfig(AsrConfig asrConfig) {
+    /**
+     * 设置配置并覆盖本次通话的识别模式。
+     *
+     * <p>连接参数中的通话级模式只写入当前Handler，不修改Spring单例的厂商配置对象，
+     * 避免并发通话互相覆盖；模式为空时保留配置文件中的identifyPatterns。</p>
+     *
+     * @param asrConfig        厂商配置，用于读取identifyPatterns、reSample等默认值
+     * @param identifyPatterns 通话级识别模式；为空时沿用配置文件中的值
+     */
+    public void setConfig(AsrConfig asrConfig, String identifyPatterns) {
         if (asrConfig.getIdentifyPatterns() != null && !asrConfig.getIdentifyPatterns().isEmpty()) {
             this.identifyPatterns = asrConfig.getIdentifyPatterns();
         }
         if (asrConfig.getReSample() != null && !asrConfig.getReSample().isEmpty()) {
             this.reSample = asrConfig.getReSample();
+        }
+        if (identifyPatterns != null && !identifyPatterns.isEmpty()) {
+            this.identifyPatterns = identifyPatterns;
         }
     }
 

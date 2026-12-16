@@ -114,7 +114,7 @@ public class HandleSipInit {
                     if (!mrcpManage.containsCallId(customHeaderUUID)) {
                         try {
                             CountDownLatch countDownLatch = new CountDownLatch(1);
-                            mrcpManage.updateConnection(customHeaderUUID, countDownLatch, null, null);
+                            mrcpManage.updateConnection(customHeaderUUID, countDownLatch, null, null, null);
                             boolean await = countDownLatch.await(30, TimeUnit.SECONDS);
                             if (!await) {
                                 mrcpManage.removeMrcpCallData(customHeaderUUID);
@@ -163,7 +163,9 @@ public class HandleSipInit {
     public AsrHandler initAsr(String remoteHost, int remotePort, int mediaType, int frameBytes, int sendIntervalMs, String customHeaderUUID) {
         try {
             String asrEngineName = mrcpManage.getAsrEngineName(customHeaderUUID);
-            AsrHandler asrHandler = asrChose.getAsrHandler(asrEngineName);
+            // 本次通话的识别模式随连接参数下发，为空时由ProcessorCreator使用配置文件默认模式
+            String asrPattern = mrcpManage.getAsrPattern(customHeaderUUID);
+            AsrHandler asrHandler = asrChose.getAsrHandler(asrEngineName, asrPattern);
             asrHandler.setCallId(customHeaderUUID);
             // 本次通话的ASR附加功能随连接参数下发，按会话写入处理器，由各厂商Processor自行解释
             asrHandler.setAsrOptions(mrcpManage.getAsrOptions(customHeaderUUID));

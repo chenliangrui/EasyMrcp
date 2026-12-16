@@ -19,4 +19,18 @@ public class XfyunAsrConfig extends AsrConfig {
     public String APPID;
     public String APISecret;
     public String APIKey;
+    // 识别语言：zh_cn / en_us，留空按 zh_cn 处理
+    public String language;
+    // 方言/口音：必填，普通话为 mandarin，其他方言填控制台展示值
+    public String accent;
+    // 后端点静音，对应 business.vad_eos，可不配置
+    public Integer vadEos;
+    // 标点符号，对应 business.ptt，可不配置
+    public Boolean ptt;
+    // 数字规整，对应 business.nunum，可不配置
+    public Boolean nunum;
+    // 动态修正，对应 business.dwa=wpgs，仅中文普通话生效
+    public Boolean dwa;
+    // 繁体结果：zh-cn / zh-hk，仅中文生效
+    public String rlang;
 }

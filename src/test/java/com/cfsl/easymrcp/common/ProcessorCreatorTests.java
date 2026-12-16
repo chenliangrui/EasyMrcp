@@ -8,6 +8,9 @@ import com.cfsl.easymrcp.asr.ASRConstant;
 import com.cfsl.easymrcp.asr.example.ExampleAsrConfig;
 import com.cfsl.easymrcp.asr.tencentcloud.TxCloudAsrConfig;
 import com.cfsl.easymrcp.asr.tencentcloud.TxCloudAsrProcessor;
+import com.cfsl.easymrcp.asr.volcengine.VolcengineAsrConfig;
+import com.cfsl.easymrcp.asr.volcengine.dictation.VolcengineDictationProcessor;
+import com.cfsl.easymrcp.asr.volcengine.transliterate.VolcengineTransliterateProcessor;
 import com.cfsl.easymrcp.rtp.RtpAsrProperties;
 import com.cfsl.easymrcp.rtp.RtpManager;
 import org.junit.jupiter.api.Test;
@@ -30,7 +33,7 @@ class ProcessorCreatorTests {
         ReflectionTestUtils.setField(processorCreator, "rtpAsrProperties", rtpAsrProperties);
         ReflectionTestUtils.setField(processorCreator, "rtpManager", new RtpManager());
 
-        AsrHandler asrHandler = processorCreator.getAsrHandler(null);
+        AsrHandler asrHandler = processorCreator.getAsrHandler(null, null);
 
         assertNotNull(asrHandler);
         assertEquals(EMConstant.EXAMPLE_ASR, asrHandler.getAsrEngine());
@@ -47,7 +50,7 @@ class ProcessorCreatorTests {
         ReflectionTestUtils.setField(processorCreator, "rtpAsrProperties", rtpAsrProperties);
         ReflectionTestUtils.setField(processorCreator, "rtpManager", new RtpManager());
 
-        AsrHandler asrHandler = processorCreator.getAsrHandler(EMConstant.EXAMPLE_ASR);
+        AsrHandler asrHandler = processorCreator.getAsrHandler(EMConstant.EXAMPLE_ASR, null);
 
         assertNotNull(asrHandler);
         assertEquals(EMConstant.EXAMPLE_ASR, asrHandler.getAsrEngine());
@@ -65,7 +68,7 @@ class ProcessorCreatorTests {
         ReflectionTestUtils.setField(processorCreator, "rtpAsrProperties", rtpAsrProperties);
         ReflectionTestUtils.setField(processorCreator, "rtpManager", new RtpManager());
 
-        AsrHandler asrHandler = processorCreator.getAsrHandler(EMConstant.EXAMPLE_ASR);
+        AsrHandler asrHandler = processorCreator.getAsrHandler(EMConstant.EXAMPLE_ASR, null);
 
         assertNotNull(asrHandler);
         assertEquals(EMConstant.EXAMPLE_ASR, asrHandler.getAsrEngine());
@@ -86,7 +89,7 @@ class ProcessorCreatorTests {
         ReflectionTestUtils.setField(processorCreator, "rtpAsrProperties", rtpAsrProperties);
         ReflectionTestUtils.setField(processorCreator, "rtpManager", new RtpManager());
 
-        AsrHandler asrHandler = processorCreator.getAsrHandler(EMConstant.ALIYUN_FUNASR);
+        AsrHandler asrHandler = processorCreator.getAsrHandler(EMConstant.ALIYUN_FUNASR, null);
 
         assertNotNull(asrHandler);
         assertInstanceOf(AliyunFunasrDictationProcessor.class, asrHandler);
@@ -108,7 +111,7 @@ class ProcessorCreatorTests {
         ReflectionTestUtils.setField(processorCreator, "rtpAsrProperties", rtpAsrProperties);
         ReflectionTestUtils.setField(processorCreator, "rtpManager", new RtpManager());
 
-        AsrHandler asrHandler = processorCreator.getAsrHandler(EMConstant.ALIYUN_FUNASR);
+        AsrHandler asrHandler = processorCreator.getAsrHandler(EMConstant.ALIYUN_FUNASR, null);
 
         assertNotNull(asrHandler);
         assertInstanceOf(AliyunFunasrTransliterateProcessor.class, asrHandler);
@@ -132,12 +135,55 @@ class ProcessorCreatorTests {
         ReflectionTestUtils.setField(processorCreator, "rtpAsrProperties", rtpAsrProperties);
         ReflectionTestUtils.setField(processorCreator, "rtpManager", new RtpManager());
 
-        AsrHandler asrHandler = processorCreator.getAsrHandler(EMConstant.TENCENT_CLOUD);
+        AsrHandler asrHandler = processorCreator.getAsrHandler(EMConstant.TENCENT_CLOUD, null);
 
         assertNotNull(asrHandler);
         assertInstanceOf(TxCloudAsrProcessor.class, asrHandler);
         assertEquals(ASRConstant.IDENTIFY_PATTERNS_DICTATION, asrHandler.getIdentifyPatterns());
         assertEquals(23, asrHandler.getReorderWindowPackets());
         assertEquals(29, asrHandler.getMaxConsecutiveLossFill());
+    }
+
+    @Test
+    void getAsrHandler_shouldCreateVolcengineProcessorByCallPattern() {
+        ProcessorCreator processorCreator = new ProcessorCreator();
+        VolcengineAsrConfig volcengineAsrConfig = new VolcengineAsrConfig();
+        RtpAsrProperties rtpAsrProperties = new RtpAsrProperties();
+        volcengineAsrConfig.setIdentifyPatterns(ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE);
+
+        ReflectionTestUtils.setField(processorCreator, "volcengineAsrConfig", volcengineAsrConfig);
+        ReflectionTestUtils.setField(processorCreator, "rtpAsrProperties", rtpAsrProperties);
+        ReflectionTestUtils.setField(processorCreator, "rtpManager", new RtpManager());
+
+        AsrHandler dictationHandler = processorCreator.getAsrHandler(
+                EMConstant.VOLCENGINE, ASRConstant.IDENTIFY_PATTERNS_DICTATION);
+        assertInstanceOf(VolcengineDictationProcessor.class, dictationHandler);
+        assertEquals(ASRConstant.IDENTIFY_PATTERNS_DICTATION, dictationHandler.getIdentifyPatterns());
+
+        AsrHandler transliterateHandler = processorCreator.getAsrHandler(
+                EMConstant.VOLCENGINE, ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE);
+        assertInstanceOf(VolcengineTransliterateProcessor.class, transliterateHandler);
+        assertEquals(ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE, transliterateHandler.getIdentifyPatterns());
+
+        // 通话级模式只写入Handler，不修改Spring单例配置，避免并发通话互相覆盖
+        assertEquals(ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE, volcengineAsrConfig.getIdentifyPatterns());
+    }
+
+    @Test
+    void getAsrHandler_shouldFallbackToConfigPatternWhenCallPatternUnsupported() {
+        ProcessorCreator processorCreator = new ProcessorCreator();
+        VolcengineAsrConfig volcengineAsrConfig = new VolcengineAsrConfig();
+        RtpAsrProperties rtpAsrProperties = new RtpAsrProperties();
+        volcengineAsrConfig.setIdentifyPatterns(ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE);
+
+        ReflectionTestUtils.setField(processorCreator, "volcengineAsrConfig", volcengineAsrConfig);
+        ReflectionTestUtils.setField(processorCreator, "rtpAsrProperties", rtpAsrProperties);
+        ReflectionTestUtils.setField(processorCreator, "rtpManager", new RtpManager());
+
+        AsrHandler asrHandler = processorCreator.getAsrHandler(EMConstant.VOLCENGINE, "translate");
+
+        assertNotNull(asrHandler);
+        assertInstanceOf(VolcengineTransliterateProcessor.class, asrHandler);
+        assertEquals(ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE, asrHandler.getIdentifyPatterns());
     }
 }

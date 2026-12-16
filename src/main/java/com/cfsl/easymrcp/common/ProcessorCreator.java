@@ -82,7 +82,14 @@ public class ProcessorCreator {
     @Autowired
     MrcpManage mrcpManage;
 
-    public AsrHandler getAsrHandler(String selectedAsrMode) {
+    /**
+     * 按通话选择创建ASR处理器。
+     *
+     * @param selectedAsrMode    通话选择的ASR引擎标识
+     * @param selectedAsrPattern 通话选择的识别模式：dictation / transliterate；
+     *                           为空时使用对应厂商配置文件中的identifyPatterns
+     */
+    public AsrHandler getAsrHandler(String selectedAsrMode, String selectedAsrPattern) {
         String effectiveAsrMode = selectedAsrMode;
         if (effectiveAsrMode == null || effectiveAsrMode.trim().isEmpty()) {
             effectiveAsrMode = asrMode;
@@ -93,7 +100,7 @@ public class ProcessorCreator {
         }
 
         effectiveAsrMode = effectiveAsrMode.trim();
-        AsrHandler asrHandler = createAsrHandler(effectiveAsrMode);
+        AsrHandler asrHandler = createAsrHandler(effectiveAsrMode, selectedAsrPattern);
         if (asrHandler == null) {
             throw new IllegalArgumentException("Unknown ASR mode: " + effectiveAsrMode);
         }
@@ -104,62 +111,93 @@ public class ProcessorCreator {
         asrHandler.setMaxConsecutiveLossFill(rtpAsrProperties.getMaxConsecutiveLossFill());
         return asrHandler;
     }
-    
-    private AsrHandler createAsrHandler(String selectedAsrMode) {
+
+    /**
+     * 归一化通话级识别模式：只接受dictation/transliterate，
+     * 未指定或不合法时回退对应厂商配置文件中的identifyPatterns。
+     */
+    private String resolvePattern(String selectedAsrPattern, String configPattern) {
+        if (selectedAsrPattern != null && !selectedAsrPattern.trim().isEmpty()) {
+            String normalized = selectedAsrPattern.trim();
+            if (ASRConstant.IDENTIFY_PATTERNS_DICTATION.equals(normalized)
+                    || ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE.equals(normalized)) {
+                return normalized;
+            }
+            log.warn("通话指定的ASR识别模式不合法，回退配置默认值: AsrPattern={}, identifyPatterns={}",
+                    normalized, configPattern);
+        }
+        if (ASRConstant.IDENTIFY_PATTERNS_DICTATION.equals(configPattern)) {
+            return ASRConstant.IDENTIFY_PATTERNS_DICTATION;
+        }
+        if (ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE.equals(configPattern)) {
+            return ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE;
+        }
+        log.warn("ASR配置的识别模式不合法，回退实时转写: identifyPatterns={}", configPattern);
+        return ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE;
+    }
+
+    private AsrHandler createAsrHandler(String selectedAsrMode, String selectedAsrPattern) {
         switch (selectedAsrMode) {
             case EMConstant.FUNASR:
+                // funasr只有单模式，通话级模式不生效，沿用配置
                 FunAsrProcessor funAsrProcessor = new FunAsrProcessor(funasrConfig);
-                funAsrProcessor.setConfig(funasrConfig);
+                funAsrProcessor.setConfig(funasrConfig, null);
                 return funAsrProcessor;
             case EMConstant.ALIYUN_FUNASR:
-                if (ASRConstant.IDENTIFY_PATTERNS_DICTATION.equals(aliyunFunasrConfig.getIdentifyPatterns())) {
+                String aliyunFunasrPattern = resolvePattern(selectedAsrPattern, aliyunFunasrConfig.getIdentifyPatterns());
+                if (ASRConstant.IDENTIFY_PATTERNS_DICTATION.equals(aliyunFunasrPattern)) {
                     AliyunFunasrDictationProcessor aliyunFunasrDictationProcessor =
                             new AliyunFunasrDictationProcessor(aliyunFunasrConfig);
-                    aliyunFunasrDictationProcessor.setConfig(aliyunFunasrConfig);
+                    aliyunFunasrDictationProcessor.setConfig(aliyunFunasrConfig, aliyunFunasrPattern);
                     return aliyunFunasrDictationProcessor;
-                } else if (ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE.equals(aliyunFunasrConfig.getIdentifyPatterns())) {
+                } else if (ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE.equals(aliyunFunasrPattern)) {
                     AliyunFunasrTransliterateProcessor aliyunFunasrTransliterateProcessor =
                             new AliyunFunasrTransliterateProcessor(aliyunFunasrConfig);
-                    aliyunFunasrTransliterateProcessor.setConfig(aliyunFunasrConfig);
+                    aliyunFunasrTransliterateProcessor.setConfig(aliyunFunasrConfig, aliyunFunasrPattern);
                     return aliyunFunasrTransliterateProcessor;
                 }
+                log.error("阿里云FunASR ASR不支持模式 {}", aliyunFunasrPattern);
                 break;
             case EMConstant.XFYUN:
-                if (ASRConstant.IDENTIFY_PATTERNS_DICTATION.equals(xfyunAsrConfig.getIdentifyPatterns())) {
+                String xfyunPattern = resolvePattern(selectedAsrPattern, xfyunAsrConfig.getIdentifyPatterns());
+                if (ASRConstant.IDENTIFY_PATTERNS_DICTATION.equals(xfyunPattern)) {
                     XfyunDictationAsrProcessor xfyunDictationAsrProcessor = new XfyunDictationAsrProcessor(xfyunAsrConfig);
-                    xfyunDictationAsrProcessor.setConfig(xfyunAsrConfig);
+                    xfyunDictationAsrProcessor.setConfig(xfyunAsrConfig, xfyunPattern);
                     return xfyunDictationAsrProcessor;
-                } else if (ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE.equals(xfyunAsrConfig.getIdentifyPatterns())) {
+                } else if (ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE.equals(xfyunPattern)) {
                     XfyunTransliterateAsrProcessor xfyunTransliterateAsrProcessor = new XfyunTransliterateAsrProcessor(xfyunAsrConfig);
-                    xfyunTransliterateAsrProcessor.setConfig(xfyunAsrConfig);
+                    xfyunTransliterateAsrProcessor.setConfig(xfyunAsrConfig, xfyunPattern);
                     return xfyunTransliterateAsrProcessor;
                 }
+                log.error("讯飞ASR不支持模式 {}", xfyunPattern);
+                break;
             case EMConstant.TENCENT_CLOUD:
+                // 腾讯云只支持一句话识别，忽略通话级模式，始终以配置的dictation为准
                 if (ASRConstant.IDENTIFY_PATTERNS_DICTATION.equals(txCloudAsrConfig.getIdentifyPatterns())) {
                     TxCloudAsrProcessor txCloudProcessor = new TxCloudAsrProcessor(txCloudAsrConfig);
-                    txCloudProcessor.setConfig(txCloudAsrConfig);
+                    txCloudProcessor.setConfig(txCloudAsrConfig, null);
                     return txCloudProcessor;
                 }
                 break;
             case EMConstant.EXAMPLE_ASR:
                 ExampleAsrProcessor exampleProcessor = new ExampleAsrProcessor(exampleAsrConfig);
-                exampleProcessor.setConfig(exampleAsrConfig);
+                exampleProcessor.setConfig(exampleAsrConfig, null);
                 return exampleProcessor;
             case EMConstant.VOLCENGINE:
-                // 火山同时支持实时转写(transliterate)和一句话识别(dictation)，按配置选择
-                if (ASRConstant.IDENTIFY_PATTERNS_DICTATION.equals(volcengineAsrConfig.getIdentifyPatterns())) {
+                // 火山同时支持实时转写(transliterate)和一句话识别(dictation)，优先使用通话级模式
+                String volcenginePattern = resolvePattern(selectedAsrPattern, volcengineAsrConfig.getIdentifyPatterns());
+                if (ASRConstant.IDENTIFY_PATTERNS_DICTATION.equals(volcenginePattern)) {
                     VolcengineDictationProcessor volcengineDictationProcessor =
                             new VolcengineDictationProcessor(volcengineAsrConfig);
-                    volcengineDictationProcessor.setConfig(volcengineAsrConfig);
+                    volcengineDictationProcessor.setConfig(volcengineAsrConfig, volcenginePattern);
                     return volcengineDictationProcessor;
-                } else if (ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE.equals(volcengineAsrConfig.getIdentifyPatterns())) {
+                } else if (ASRConstant.IDENTIFY_PATTERNS_TRANSLITERATE.equals(volcenginePattern)) {
                     VolcengineTransliterateProcessor volcengineProcessor =
                             new VolcengineTransliterateProcessor(volcengineAsrConfig);
-                    volcengineProcessor.setConfig(volcengineAsrConfig);
+                    volcengineProcessor.setConfig(volcengineAsrConfig, volcenginePattern);
                     return volcengineProcessor;
                 }
-                log.error("火山引擎 ASR 仅支持 transliterate 或 dictation 模式，当前配置为 {}",
-                        volcengineAsrConfig.getIdentifyPatterns());
+                log.error("火山引擎 ASR 不支持模式 {}", volcenginePattern);
                 break;
         }
         return null;

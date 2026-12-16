@@ -78,6 +78,16 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
     private final CountDownLatch countDownLatch;
     /** 本次通话生效的热词，优先取AsrOptions里的hotwordData。 */
     private final String keywords;
+    /** 本次通话生效的识别语种，为空时回退配置文件。 */
+    private final String language;
+    /** 本次通话生效的标点开关，null时回退配置文件。 */
+    private final Boolean punctuation;
+    /** 本次通话生效的ITN开关，null时回退配置文件。 */
+    private final Boolean itn;
+    /** 本次通话生效的DDC开关，null时回退配置文件。 */
+    private final Boolean ddc;
+    /** 本次通话生效的分句开关，null时回退配置文件。 */
+    private final Boolean showUtterances;
     /** RTP 层已经做过 8k->16k 重采样，这里不再重复重采样。 */
     private final boolean resampled;
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
@@ -109,13 +119,23 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
             AsrCallback callback,
             Boolean stop,
             CountDownLatch countDownLatch,
-            String keywords) {
+            String keywords,
+            String language,
+            Boolean punctuation,
+            Boolean itn,
+            Boolean ddc,
+            Boolean showUtterances) {
         this.config = config;
         this.callId = callId;
         this.callback = callback;
         this.stop = Boolean.TRUE.equals(stop);
         this.countDownLatch = countDownLatch;
         this.keywords = keywords;
+        this.language = language;
+        this.punctuation = punctuation;
+        this.itn = itn;
+        this.ddc = ddc;
+        this.showUtterances = showUtterances;
         this.resampled = "upsample8kTo16k".equals(config.getReSample());
     }
 
@@ -484,17 +504,19 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
         audio.addProperty("rate", ASR_SAMPLE_RATE);
         audio.addProperty("bits", 16);
         audio.addProperty("channel", 1);
-        if (!isBlank(config.getLanguage())) {
-            audio.addProperty("language", config.getLanguage().trim());
+        // 本次通话生效的语种优先，未下发时回退配置文件
+        String effectiveLanguage = language != null ? language : config.getLanguage();
+        if (!isBlank(effectiveLanguage)) {
+            audio.addProperty("language", effectiveLanguage.trim());
         }
         root.add("audio", audio);
 
         JsonObject request = new JsonObject();
         request.addProperty("model_name", "bigmodel");
-        addBoolean(request, "enable_itn", config.getEnableItn());
-        addBoolean(request, "enable_punc", config.getEnablePunc());
-        addBoolean(request, "enable_ddc", config.getEnableDdc());
-        addBoolean(request, "show_utterances", config.getShowUtterances());
+        addBoolean(request, "enable_itn", itn != null ? itn : config.getEnableItn());
+        addBoolean(request, "enable_punc", punctuation != null ? punctuation : config.getEnablePunc());
+        addBoolean(request, "enable_ddc", ddc != null ? ddc : config.getEnableDdc());
+        addBoolean(request, "show_utterances", showUtterances != null ? showUtterances : config.getShowUtterances());
 
         JsonObject context = buildCorpusContext();
         if (context != null) {

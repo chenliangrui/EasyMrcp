@@ -49,17 +49,20 @@ public class MrcpManage {
     }
 
     /**
-     * 更新通话连接信息，同时写入本次通话的ASR引擎和附加功能。
-     * 先建立SIP会话、后建立TCP连接时，由ClientConnect补齐引擎和附加功能；参数为空时保留已有值。
+     * 更新通话连接信息，同时写入本次通话的ASR引擎、识别模式和附加功能。
+     * 先建立SIP会话、后建立TCP连接时，由ClientConnect补齐引擎、模式和附加功能；参数为空时保留已有值。
      */
     public void updateConnection(String callId, CountDownLatch countDownLatch, String asrEngineName,
-                                 JSONObject asrOptions) {
+                                 String asrPattern, JSONObject asrOptions) {
         if (!mrcpCallDataConcurrentHashMap.containsKey(callId)) {
             MrcpCallData mrcpCallData = new MrcpCallData();
             mrcpCallData.setCallId(callId);
             mrcpCallData.setSipLatch(countDownLatch);
             if (asrEngineName != null) {
                 mrcpCallData.setAsrEngineName(asrEngineName);
+            }
+            if (asrPattern != null) {
+                mrcpCallData.setAsrPattern(asrPattern);
             }
             if (asrOptions != null) {
                 mrcpCallData.setAsrOptions(asrOptions);
@@ -69,6 +72,9 @@ public class MrcpManage {
             MrcpCallData mrcpCallData = mrcpCallDataConcurrentHashMap.get(callId);
             if (asrEngineName != null) {
                 mrcpCallData.setAsrEngineName(asrEngineName);
+            }
+            if (asrPattern != null) {
+                mrcpCallData.setAsrPattern(asrPattern);
             }
             if (asrOptions != null) {
                 mrcpCallData.setAsrOptions(asrOptions);
@@ -135,6 +141,17 @@ public class MrcpManage {
             return null;
         }
         return mrcpCallDataConcurrentHashMap.get(callId).getAsrEngineName();
+    }
+
+    /**
+     * 获取本次通话的ASR识别模式，未传入时返回null，由ProcessorCreator沿用配置文件默认模式。
+     */
+    public String getAsrPattern(String callId) {
+        if (!mrcpCallDataConcurrentHashMap.containsKey(callId)) {
+            log.error("getAsrPattern error, callId:{} not exist", callId);
+            return null;
+        }
+        return mrcpCallDataConcurrentHashMap.get(callId).getAsrPattern();
     }
 
     /**

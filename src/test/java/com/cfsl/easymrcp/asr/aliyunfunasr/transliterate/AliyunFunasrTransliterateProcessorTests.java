@@ -1,6 +1,9 @@
 package com.cfsl.easymrcp.asr.aliyunfunasr.transliterate;
 
 import com.cfsl.easymrcp.asr.aliyunfunasr.AliyunFunasrConfig;
+import com.alibaba.fastjson.JSONObject;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
 import okhttp3.Request;
@@ -17,9 +20,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AliyunFunasrTransliterateProcessorTests {
 
@@ -83,6 +88,31 @@ class AliyunFunasrTransliterateProcessorTests {
         assertNull(factory.request.header("X-DashScope-WorkSpace"));
     }
 
+    @Test
+    void asrOptionsOverrideRunTaskParametersForCurrentCall() {
+        RecordingFactory factory = new RecordingFactory();
+        AliyunFunasrTransliterateProcessor processor = newProcessor(config("workspace-2"), factory);
+        JSONObject options = new JSONObject();
+        options.put("aliyunLanguageHints", "en");
+        options.put("aliyunMaxSentenceSilence", 2000);
+        options.put("aliyunMultiThresholdMode", true);
+        options.put("aliyunSpeechNoiseThreshold", -0.1d);
+        processor.setAsrOptions(options);
+
+        processor.create();
+        factory.openListener();
+
+        JsonObject parameters = JsonParser.parseString(factory.webSocket.rawTextMessages.get(0))
+                .getAsJsonObject()
+                .getAsJsonObject("payload")
+                .getAsJsonObject("parameters");
+        assertEquals("en", parameters.getAsJsonArray("language_hints").get(0).getAsString());
+        assertEquals(2000, parameters.get("max_sentence_silence").getAsInt());
+        assertTrue(parameters.get("multi_threshold_mode_enabled").getAsBoolean());
+        assertEquals(-0.1d, parameters.get("speech_noise_threshold").getAsDouble(), 0.0001d);
+        assertFalse(parameters.has("semantic_punctuation_enabled"));
+    }
+
     private AliyunFunasrTransliterateProcessor newProcessor(
             AliyunFunasrConfig config,
             RecordingFactory factory) {
@@ -104,7 +134,6 @@ class AliyunFunasrTransliterateProcessorTests {
         config.setFormat("pcm");
         config.setSampleRate(16000);
         config.setMaxSentenceSilence(900);
-        config.setHeartbeat(true);
         return config;
     }
 
@@ -145,6 +174,7 @@ class AliyunFunasrTransliterateProcessorTests {
 
     private static final class RecordingWebSocket implements WebSocket {
         private final List<String> textMessages = new ArrayList<>();
+        private final List<String> rawTextMessages = new ArrayList<>();
         private final List<ByteString> binaryMessages = new ArrayList<>();
         private int closeCount;
         private Integer closeCode;
@@ -168,6 +198,7 @@ class AliyunFunasrTransliterateProcessorTests {
                     .get("action")
                     .getAsString();
             textMessages.add(action);
+            rawTextMessages.add(text);
             return true;
         }
 

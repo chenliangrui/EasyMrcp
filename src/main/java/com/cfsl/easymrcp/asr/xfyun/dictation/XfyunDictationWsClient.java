@@ -39,6 +39,14 @@ public class XfyunDictationWsClient extends WebSocketListener {
     private String appid; //在控制台-我的应用获取
     private String apiSecret; //在控制台-我的应用-语音听写（流式版）获取
     private String apiKey; //在控制台-我的应用-语音听写（流式版）获取
+    // 本次通话生效的业务参数，由 Processor 从配置副本注入
+    private String language;
+    private String accent;
+    private Integer vadEos;
+    private Boolean ptt;
+    private Boolean nunum;
+    private Boolean dwa;
+    private String rlang;
 
     public int StatusFirstFrame = 0;
     public int StatusContinueFrame = 1;
@@ -164,18 +172,42 @@ public class XfyunDictationWsClient extends WebSocketListener {
         // 填充common
         common.addProperty("app_id", appid);
         //填充business
-        business.addProperty("language", "zh_cn");
+        String effectiveLanguage = isBlank(language) ? "zh_cn" : language.trim();
+        // 英文场景讯飞只接受 mandarin；中文场景配置为空时回退普通话
+        String effectiveAccent = "en_us".equals(effectiveLanguage)
+                ? "mandarin"
+                : (isBlank(accent) ? "mandarin" : accent.trim());
+        business.addProperty("language", effectiveLanguage);
         //business.addProperty("language", "en_us");//英文
         //business.addProperty("language", "ja_jp");//日语，在控制台可添加试用或购买
         //business.addProperty("language", "ko_kr");//韩语，在控制台可添加试用或购买
         //business.addProperty("language", "ru-ru");//俄语，在控制台可添加试用或购买
         business.addProperty("domain", "iat");
-        business.addProperty("accent", "mandarin");//中文方言请在控制台添加试用，添加后即展示相应参数值
+        business.addProperty("accent", effectiveAccent);//中文方言请在控制台添加试用，添加后即展示相应参数值
         //business.addProperty("nunum", 0);
         //business.addProperty("ptt", 0);//标点符号
         //business.addProperty("rlang", "zh-hk"); // zh-cn :简体中文（默认值）zh-hk :繁体香港(若未授权不生效，在控制台可免费开通)
         //business.addProperty("vinfo", 1);
-        business.addProperty("dwa", "wpgs");//动态修正(若未授权不生效，在控制台可免费开通)
+        // vad_eos 不限语种，配置了才下发
+        if (vadEos != null) {
+            business.addProperty("vad_eos", vadEos);
+        }
+        // ptt 仅中文支持，未配置时不下发，保持服务端默认
+        if ("zh_cn".equals(effectiveLanguage) && ptt != null) {
+            business.addProperty("ptt", ptt ? 1 : 0);//标点符号
+        }
+        // nunum 仅中文普通话支持，方言场景不下发
+        if ("zh_cn".equals(effectiveLanguage) && "mandarin".equals(effectiveAccent) && nunum != null) {
+            business.addProperty("nunum", nunum ? 1 : 0);
+        }
+        // 动态修正仅中文普通话生效，方言和英文场景跳过
+        if ("zh_cn".equals(effectiveLanguage) && "mandarin".equals(effectiveAccent) && Boolean.TRUE.equals(dwa)) {
+            business.addProperty("dwa", "wpgs");//动态修正(若未授权不生效，在控制台可免费开通)
+        }
+        // 繁体结果仅中文生效
+        if ("zh_cn".equals(effectiveLanguage) && !isBlank(rlang)) {
+            business.addProperty("rlang", rlang.trim());
+        }
         //business.addProperty("nbest", 5);// 句子多候选(若未授权不生效，在控制台可免费开通)
         //business.addProperty("wbest", 3);// 词级多候选(若未授权不生效，在控制台可免费开通)
         //填充data
@@ -188,6 +220,10 @@ public class XfyunDictationWsClient extends WebSocketListener {
         frame.add("business", business);
         frame.add("data", data);
         webSocket.send(frame.toString());
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.trim().isEmpty();
     }
 
     public void sendBuffer(byte[] buffer) {

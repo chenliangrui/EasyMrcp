@@ -190,6 +190,46 @@ class AliyunFunasrDictationWsClientTests {
                 && event.getFormattedMessage().contains("client done")));
     }
 
+    @Test
+    void runTaskFrameContainsNewVadParametersAndNotSemanticPunctuation() {
+        AliyunFunasrConfig config = config();
+        config.setMultiThresholdModeEnabled(true);
+        config.setSpeechNoiseThreshold(0.3d);
+        AliyunFunasrDictationWsClient client = new AliyunFunasrDictationWsClient(
+                config, "task-123", "call-123", (action, message, audioDurationMs) -> {
+        }, false, new CountDownLatch(1), new AtomicBoolean(false), new AtomicBoolean(false));
+        RecordingWebSocket webSocket = new RecordingWebSocket();
+
+        client.onOpen(webSocket, websocketResponse());
+
+        JsonObject parameters = JsonParser.parseString(webSocket.rawTextMessages.get(0))
+                .getAsJsonObject()
+                .getAsJsonObject("payload")
+                .getAsJsonObject("parameters");
+        assertTrue(parameters.has("multi_threshold_mode_enabled"));
+        assertTrue(parameters.get("multi_threshold_mode_enabled").getAsBoolean());
+        assertEquals(0.3d, parameters.get("speech_noise_threshold").getAsDouble(), 0.0001d);
+        assertTrue(!parameters.has("semantic_punctuation_enabled"));
+        assertEquals(900, parameters.get("max_sentence_silence").getAsInt());
+    }
+
+    @Test
+    void runTaskFrameOmitsNullVadParameters() {
+        AliyunFunasrDictationWsClient client = newClient(new CountDownLatch(1), new AtomicBoolean(true), new AtomicBoolean(false), false, recordCallbacks(new ArrayList<>()));
+        RecordingWebSocket webSocket = new RecordingWebSocket();
+
+        client.onOpen(webSocket, websocketResponse());
+
+        JsonObject parameters = JsonParser.parseString(webSocket.rawTextMessages.get(0))
+                .getAsJsonObject()
+                .getAsJsonObject("payload")
+                .getAsJsonObject("parameters");
+        assertTrue(!parameters.has("multi_threshold_mode_enabled"));
+        assertTrue(!parameters.has("speech_noise_threshold"));
+        assertTrue(!parameters.has("semantic_punctuation_enabled"));
+        assertTrue(!parameters.has("heartbeat"));
+    }
+
     private AliyunFunasrDictationWsClient newClient(
             CountDownLatch latch,
             AtomicBoolean interruptEnable,
@@ -224,10 +264,8 @@ class AliyunFunasrDictationWsClientTests {
         config.setFormat("pcm");
         config.setSampleRate(16000);
         config.setMaxSentenceSilence(900);
-        config.setVocabularyId("vocab-1");
         config.setLanguageHints("zh");
         config.setSemanticPunctuationEnabled(true);
-        config.setHeartbeat(true);
         return config;
     }
 
@@ -270,6 +308,7 @@ class AliyunFunasrDictationWsClientTests {
 
     private static final class RecordingWebSocket implements WebSocket {
         private final List<String> textMessages = new ArrayList<>();
+        private final List<String> rawTextMessages = new ArrayList<>();
         private final Deque<Boolean> textSendResults = new ArrayDeque<>();
         private int closeCount;
         private int cancelCount;
@@ -289,6 +328,7 @@ class AliyunFunasrDictationWsClientTests {
             boolean accepted = textSendResults.isEmpty() ? true : textSendResults.removeFirst();
             if (accepted) {
                 textMessages.add(text);
+                rawTextMessages.add(text);
             }
             return accepted;
         }

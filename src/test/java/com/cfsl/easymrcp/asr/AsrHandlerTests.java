@@ -16,7 +16,7 @@ class AsrHandlerTests {
         AsrHandler handler = new TestAsrHandler();
         AsrConfig config = new AsrConfig();
         config.setIdentifyPatterns(ASRConstant.IDENTIFY_PATTERNS_DICTATION);
-        handler.setConfig(config);
+        handler.setConfig(config, null);
         ReflectionTestUtils.setField(
                 handler,
                 "nettyAsrRtpProcessor",
@@ -34,7 +34,7 @@ class AsrHandlerTests {
         AsrConfig config = new AsrConfig();
         config.setIdentifyPatterns(ASRConstant.IDENTIFY_PATTERNS_DICTATION);
         config.setReSample("upsample8kTo16k");
-        handler.setConfig(config);
+        handler.setConfig(config, null);
         ReflectionTestUtils.setField(
                 handler,
                 "nettyAsrRtpProcessor",

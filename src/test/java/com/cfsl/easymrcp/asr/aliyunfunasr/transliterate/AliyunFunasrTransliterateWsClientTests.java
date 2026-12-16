@@ -118,6 +118,45 @@ class AliyunFunasrTransliterateWsClientTests {
         assertTrue(webSocket.closeCount > 0 || webSocket.cancelCount > 0);
     }
 
+    @Test
+    void runTaskFrameContainsNewVadParametersAndNotSemanticPunctuation() {
+        AliyunFunasrConfig config = config();
+        config.setMaxSentenceSilence(1500);
+        config.setMultiThresholdModeEnabled(true);
+        config.setSpeechNoiseThreshold(-0.2d);
+        AliyunFunasrTransliterateWsClient client = new AliyunFunasrTransliterateWsClient(
+                config, "task-123", "call-123", (action, message, audioDurationMs) -> {
+        }, false, new CountDownLatch(1), new AtomicBoolean(false));
+        RecordingWebSocket webSocket = new RecordingWebSocket();
+
+        client.onOpen(webSocket, websocketResponse());
+
+        JsonObject parameters = JsonParser.parseString(webSocket.textMessages.get(0))
+                .getAsJsonObject()
+                .getAsJsonObject("payload")
+                .getAsJsonObject("parameters");
+        assertTrue(parameters.get("multi_threshold_mode_enabled").getAsBoolean());
+        assertEquals(-0.2d, parameters.get("speech_noise_threshold").getAsDouble(), 0.0001d);
+        assertEquals(1500, parameters.get("max_sentence_silence").getAsInt());
+        assertTrue(!parameters.has("semantic_punctuation_enabled"));
+    }
+
+    @Test
+    void runTaskFrameOmitsNullVadParameters() {
+        AliyunFunasrTransliterateWsClient client = newClient(new CountDownLatch(1), new AtomicBoolean(false), false, recordCallbacks(new ArrayList<>()));
+        RecordingWebSocket webSocket = new RecordingWebSocket();
+
+        client.onOpen(webSocket, websocketResponse());
+
+        JsonObject parameters = JsonParser.parseString(webSocket.textMessages.get(0))
+                .getAsJsonObject()
+                .getAsJsonObject("payload")
+                .getAsJsonObject("parameters");
+        assertTrue(!parameters.has("multi_threshold_mode_enabled"));
+        assertTrue(!parameters.has("speech_noise_threshold"));
+        assertTrue(!parameters.has("semantic_punctuation_enabled"));
+    }
+
     private AliyunFunasrTransliterateWsClient newClient(
             CountDownLatch latch,
             AtomicBoolean pushRealtime,

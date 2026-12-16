@@ -2,6 +2,7 @@ package com.cfsl.easymrcp.asr.xfyun.dictation;
 
 import com.cfsl.easymrcp.asr.AsrHandler;
 import com.cfsl.easymrcp.asr.xfyun.XfyunAsrConfig;
+import com.cfsl.easymrcp.asr.xfyun.XfyunAsrOptions;
 import com.cfsl.easymrcp.mrcp.AsrCallback;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.OkHttpClient;
@@ -15,6 +16,7 @@ import java.util.concurrent.TimeUnit;
  */
 @Slf4j
 public class XfyunDictationAsrProcessor extends AsrHandler {
+    private final XfyunAsrConfig config; // Spring 单例配置，只读，不写回
     private String hostUrl; //中英文，http url 不支持解析 ws/wss schema
     // private static final String hostUrl = "https://iat-niche-api.xfyun.cn/v2/iat";//小语种
     private String appid; //在控制台-我的应用获取
@@ -26,6 +28,7 @@ public class XfyunDictationAsrProcessor extends AsrHandler {
     private OkHttpClient client;
 
     public XfyunDictationAsrProcessor(XfyunAsrConfig xfyunAsrConfig) {
+        this.config = xfyunAsrConfig;
         this.hostUrl = xfyunAsrConfig.getHostUrl();
         this.appid = xfyunAsrConfig.getAPPID();
         this.apiSecret = xfyunAsrConfig.getAPISecret();
@@ -59,10 +62,19 @@ public class XfyunDictationAsrProcessor extends AsrHandler {
             }
         };
         xfyunWsClient = new XfyunDictationWsClient(xfyunCallback, stop, getCountDownLatch(), getInterruptEnable(), getCallId(), getPushAsrRealtimeResult());
+        // 生成只属于本次通话的配置副本，业务参数按 AsrOptions 覆盖，鉴权信息仍用原配置
+        XfyunAsrConfig effectiveConfig = XfyunAsrOptions.resolve(config, getAsrOptions());
         xfyunWsClient.setHostUrl(hostUrl);
         xfyunWsClient.setAppid(appid);
         xfyunWsClient.setApiSecret(apiSecret);
         xfyunWsClient.setApiKey(apiKey);
+        xfyunWsClient.setLanguage(effectiveConfig.getLanguage());
+        xfyunWsClient.setAccent(effectiveConfig.getAccent());
+        xfyunWsClient.setVadEos(effectiveConfig.getVadEos());
+        xfyunWsClient.setPtt(effectiveConfig.getPtt());
+        xfyunWsClient.setNunum(effectiveConfig.getNunum());
+        xfyunWsClient.setDwa(effectiveConfig.getDwa());
+        xfyunWsClient.setRlang(effectiveConfig.getRlang());
         webSocket = client.newWebSocket(request, xfyunWsClient);
     }
 

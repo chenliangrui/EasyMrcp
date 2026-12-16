@@ -47,6 +47,14 @@ public class MrcpCallData {
     private String asrEngineName;
 
     /**
+     * 本次通话的ASR识别模式：dictation / transliterate。
+     * 为空时由ProcessorCreator使用配置文件中的identifyPatterns。
+     */
+    @Setter
+    @Getter
+    private String asrPattern;
+
+    /**
      * 本次通话的ASR附加功能，由EasyMrcp client在ClientConnect时传入，
      * 建立ASR处理器时写入AsrHandler，各厂商Processor自行解释。
      */

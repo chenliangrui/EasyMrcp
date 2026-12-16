@@ -1,7 +1,7 @@
 package com.cfsl.easymrcp.asr.volcengine.transliterate;
 
-import com.alibaba.fastjson.JSONObject;
 import com.cfsl.easymrcp.asr.AsrHandler;
+import com.cfsl.easymrcp.asr.AsrOptionReader;
 import com.cfsl.easymrcp.asr.volcengine.VolcengineAsrConfig;
 import com.cfsl.easymrcp.mrcp.AsrCallback;
 import lombok.extern.slf4j.Slf4j;
@@ -41,6 +41,12 @@ public class VolcengineTransliterateProcessor extends AsrHandler {
     private static final String OPTION_HOTWORD_DATA = "hotwordData";
     // 服务端句尾静音阈值，单位毫秒
     private static final String OPTION_MAX_SENTENCE_SILENCE = "maxSentenceSilence";
+    // 是否返回标点（布尔）
+    private static final String OPTION_PUNCTUATION = "volcenginePunctuation";
+    // 是否启用顺滑ITN（布尔）
+    private static final String OPTION_ITN = "volcengineItn";
+    // 是否启用语义顺滑DDC（布尔）
+    private static final String OPTION_DDC = "volcengineDdc";
 
     private final VolcengineAsrConfig config;
     private final WebSocketFactory webSocketFactory;
@@ -62,6 +68,9 @@ public class VolcengineTransliterateProcessor extends AsrHandler {
     private Boolean enableSpeakerInfo;
     private String keywords;
     private Integer silenceDurationMs;
+    private Boolean enablePunc;
+    private Boolean enableItn;
+    private Boolean enableDdc;
 
     public VolcengineTransliterateProcessor(VolcengineAsrConfig volcengineAsrConfig) {
         this(volcengineAsrConfig, new DefaultWebSocketFactory());
@@ -120,34 +129,17 @@ public class VolcengineTransliterateProcessor extends AsrHandler {
     /**
      * 解析本次通话的AsrOptions：未配置或值非法的项沿用配置文件默认值。
      * 各厂商只解析自己支持的key，未知key直接忽略。
+     * transliterate保留说话人分离、热词、句尾静音三个原有key，并新增标点/ITN/DDC三个开关。
      */
     private void parseAsrOptions() {
-        enableSpeakerInfo = config.getEnableSpeakerInfo();
-        keywords = config.getKeywords();
-        silenceDurationMs = config.getSilenceDurationMs();
-
-        JSONObject options = getAsrOptions();
-        if (options == null) {
-            return;
-        }
-        if (options.containsKey(OPTION_SPEAKER_DIARIZATION)) {
-            Boolean value = options.getBoolean(OPTION_SPEAKER_DIARIZATION);
-            if (value != null) {
-                enableSpeakerInfo = value;
-            }
-        }
-        if (options.containsKey(OPTION_HOTWORD_DATA)) {
-            String value = options.getString(OPTION_HOTWORD_DATA);
-            if (value != null && !value.trim().isEmpty()) {
-                keywords = value.trim();
-            }
-        }
-        if (options.containsKey(OPTION_MAX_SENTENCE_SILENCE)) {
-            Integer value = options.getInteger(OPTION_MAX_SENTENCE_SILENCE);
-            if (value != null) {
-                silenceDurationMs = value;
-            }
-        }
+        AsrOptionReader reader = AsrOptionReader.of(getAsrOptions(), "豆包实时识别", getCallId());
+        enableSpeakerInfo = reader.bool(OPTION_SPEAKER_DIARIZATION, config.getEnableSpeakerInfo());
+        keywords = reader.string(OPTION_HOTWORD_DATA, config.getKeywords());
+        silenceDurationMs = reader.integer(OPTION_MAX_SENTENCE_SILENCE, config.getSilenceDurationMs());
+        // 实时转写协议已支持标点/ITN/DDC三个开关，这里补齐通话级覆盖
+        enablePunc = reader.bool(OPTION_PUNCTUATION, config.getEnablePunc());
+        enableItn = reader.bool(OPTION_ITN, config.getEnableItn());
+        enableDdc = reader.bool(OPTION_DDC, config.getEnableDdc());
     }
 
     private void openSocket() {
@@ -161,7 +153,10 @@ public class VolcengineTransliterateProcessor extends AsrHandler {
                 getPushAsrRealtimeResult(),
                 enableSpeakerInfo,
                 keywords,
-                silenceDurationMs
+                silenceDurationMs,
+                enablePunc,
+                enableItn,
+                enableDdc
         );
         newWsClient.setConnectFailureListener(this::scheduleConnectRetry);
         wsClient = newWsClient;

@@ -54,6 +54,12 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
     private final String keywords;
     /** 服务端VAD句尾静音阈值，单位毫秒，优先取本次通话的AsrOptions。 */
     private final Integer silenceDurationMs;
+    /** 是否返回标点，null时回退配置文件。 */
+    private final Boolean enablePunc;
+    /** 是否启用ITN，null时回退配置文件。 */
+    private final Boolean enableItn;
+    /** 是否启用DDC，null时回退配置文件。 */
+    private final Boolean enableDdc;
     /** WebSocket 连接建立时刻，连接结束时刻与它的差值就是本次会话时长。 */
     private volatile long connectTimeMs;
     private final AtomicBoolean terminalStateReached = new AtomicBoolean(false);
@@ -70,6 +76,8 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
     private volatile boolean sessionCloseSent;
     private volatile long lastReportedDurationMs;
     private volatile boolean paragraphOpen = true;
+    /** 说话人分析先写死：本通电话只使用第一个出现的说话人的文本。 */
+    private volatile String firstSpeaker;
     private volatile Runnable releaseTask;
     private volatile Runnable connectFailureListener;
 
@@ -83,7 +91,10 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
             AtomicBoolean pushAsrRealtimeResult,
             Boolean enableSpeakerInfo,
             String keywords,
-            Integer silenceDurationMs) {
+            Integer silenceDurationMs,
+            Boolean enablePunc,
+            Boolean enableItn,
+            Boolean enableDdc) {
         this.config = config;
         this.callId = callId;
         this.callback = callback;
@@ -94,6 +105,9 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
         this.enableSpeakerInfo = enableSpeakerInfo;
         this.keywords = keywords;
         this.silenceDurationMs = silenceDurationMs;
+        this.enablePunc = enablePunc;
+        this.enableItn = enableItn;
+        this.enableDdc = enableDdc;
     }
 
     @Override
@@ -287,6 +301,7 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
         if (text == null || text.trim().isEmpty()) {
             return;
         }
+        log.info("豆包实时识别中间结果, callId={}, text={}", callId, text);
         if (paragraphOpen && interruptAllowed()) {
             callback.apply(ASRConstant.Interrupt, text, 0L);
             paragraphOpen = false;
@@ -304,20 +319,76 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
 
         logSpeakerSegments(message);
 
+        // 说话人分析先写死：只上报第一个说话人的内容，忽略其他人的说话
+        String resultText = resolveFirstSpeakerText(message, text);
+        if (Boolean.TRUE.equals(enableSpeakerInfo)) {
+            log.info("豆包说话人分析结果, callId={}, 第一说话人={}, 完整文本={}, 实际上报={}",
+                    callId, firstSpeaker, text, resultText);
+        }
+
         paragraphOpen = true;
-        if (text == null || text.trim().isEmpty()) {
+        if (resultText == null || resultText.trim().isEmpty()) {
             // 没有文本不单独上报，但也不能推进已上报位置，否则这段时长会彻底丢失
             return;
         }
-        log.info("豆包实时识别最终结果, callId={}, text={}", callId, text);
+        log.info("豆包实时识别最终结果, callId={}, speaker={}, text={}", callId, firstSpeaker, resultText);
         if (!stop && !closed.get()) {
-            callback.apply(ASRConstant.Result, text, delta);
+            callback.apply(ASRConstant.Result, resultText, delta);
             lastReportedDurationMs = Math.max(lastReportedDurationMs, durationMs);
         }
     }
 
     /**
-     * 说话人分离结果只在最终转写事件的 extension.segments 中返回，当前先只记录日志。
+     * 说话人分析先写死：以本通电话第一个出现的说话人为准，只返回该说话人的文本。
+     * 未开启说话人分离、未返回 segments 或 segments 中没有说话人标签时，沿用完整转写文本。
+     */
+    private String resolveFirstSpeakerText(JsonObject message, String fallbackText) {
+        if (!Boolean.TRUE.equals(enableSpeakerInfo)) {
+            return fallbackText;
+        }
+        JsonObject extension = getObject(message, "extension");
+        JsonArray segments = extension == null ? null : getArray(extension, "segments");
+        if (segments == null || segments.size() == 0) {
+            return fallbackText;
+        }
+        String speaker = firstSpeaker;
+        boolean hasSpeakerLabel = false;
+        StringBuilder text = new StringBuilder();
+        for (JsonElement element : segments) {
+            if (element == null || !element.isJsonObject()) {
+                continue;
+            }
+            JsonObject segment = element.getAsJsonObject();
+            String segmentSpeaker = getString(segment, "speaker");
+            if (segmentSpeaker == null || segmentSpeaker.trim().isEmpty()) {
+                continue;
+            }
+            hasSpeakerLabel = true;
+            if (speaker == null) {
+                // 第一个说话人固定下来，后续只使用这个人的文本
+                speaker = segmentSpeaker;
+                firstSpeaker = speaker;
+                log.info("豆包说话人分析: 锁定第一个说话人, callId={}, speaker={}", callId, speaker);
+            }
+            if (!speaker.equals(segmentSpeaker)) {
+                log.info("豆包说话人分析: 忽略非第一说话人文本, callId={}, firstSpeaker={}, speaker={}, text={}",
+                        callId, speaker, segmentSpeaker, getString(segment, "text"));
+                continue;
+            }
+            String segmentText = getString(segment, "text");
+            if (segmentText != null && !segmentText.trim().isEmpty()) {
+                text.append(segmentText);
+            }
+        }
+        if (!hasSpeakerLabel) {
+            return fallbackText;
+        }
+        return text.toString();
+    }
+
+    /**
+     * 说话人分离结果只在最终转写事件的 extension.segments 中返回，这里先记录日志，
+     * 最终上报给平台的文本由 {@link #resolveFirstSpeakerText} 统一取第一个说话人。
      */
     private void logSpeakerSegments(JsonObject message) {
         if (!Boolean.TRUE.equals(enableSpeakerInfo)) {
@@ -385,9 +456,10 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
         session.add("audio", audio);
 
         JsonObject request = new JsonObject();
-        addBoolean(request, "enable_itn", config.getEnableItn());
-        addBoolean(request, "enable_punc", config.getEnablePunc());
-        addBoolean(request, "enable_ddc", config.getEnableDdc());
+        // 本次通话生效的开关优先，未下发时回退配置文件
+        addBoolean(request, "enable_itn", enableItn != null ? enableItn : config.getEnableItn());
+        addBoolean(request, "enable_punc", enablePunc != null ? enablePunc : config.getEnablePunc());
+        addBoolean(request, "enable_ddc", enableDdc != null ? enableDdc : config.getEnableDdc());
         addBoolean(request, "show_words_timestamps", config.getShowWordsTimestamps());
         addBoolean(request, "enable_speaker_info", enableSpeakerInfo);
         addInteger(request, "ssd_mode", config.getSsdMode());
@@ -398,7 +470,7 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
 
         JsonObject extension = new JsonObject();
         extension.add("request", request);
-        session.add("extension", extension);
+        event.add("extension", extension);
 
         event.add("session", session);
         return event;

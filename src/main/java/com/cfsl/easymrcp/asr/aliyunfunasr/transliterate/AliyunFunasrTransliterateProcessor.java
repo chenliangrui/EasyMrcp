@@ -2,6 +2,7 @@ package com.cfsl.easymrcp.asr.aliyunfunasr.transliterate;
 
 import com.cfsl.easymrcp.asr.AsrHandler;
 import com.cfsl.easymrcp.asr.aliyunfunasr.AliyunFunasrConfig;
+import com.cfsl.easymrcp.asr.aliyunfunasr.AliyunFunasrOptions;
 import com.cfsl.easymrcp.mrcp.AsrCallback;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -46,8 +47,10 @@ public class AliyunFunasrTransliterateProcessor extends AsrHandler {
             }
         };
 
+        // 生成只属于本次通话的配置副本；实时转写允许覆盖服务端句尾静音
+        AliyunFunasrConfig effectiveConfig = AliyunFunasrOptions.resolve(config, getAsrOptions(), true);
         wsClient = new AliyunFunasrTransliterateWsClient(
-                config,
+                effectiveConfig,
                 UUID.randomUUID().toString(),
                 getCallId(),
                 callbackProxy,
