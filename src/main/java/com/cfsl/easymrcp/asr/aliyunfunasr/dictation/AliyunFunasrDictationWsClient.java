@@ -173,7 +173,7 @@ public class AliyunFunasrDictationWsClient extends WebSocketListener {
         log.info("阿里云 FunASR 听写识别结果, taskId={}, callId={}, sentenceEnd={}, text={}",
                 taskId, callId, sentenceEnd, resultText);
         if (!sentenceEnd && paragraphOpen && isEnabled(interruptEnable)) {
-            callback.apply(ASRConstant.Interrupt, resultText, 0L);
+            callback.apply(ASRConstant.Interrupt, resultText, 0L, null);
             paragraphOpen = false;
             log.info("阿里云 FunASR 听写触发打断回调, taskId={}, callId={}, text={}",
                     taskId, callId, resultText);
@@ -185,7 +185,7 @@ public class AliyunFunasrDictationWsClient extends WebSocketListener {
         }
         if (sentenceEnd) {
             if (!stop) {
-                callback.apply(ASRConstant.Result, resultText, getAudioDurationMs(message));
+                callback.apply(ASRConstant.Result, resultText, getAudioDurationMs(message), null);
                 log.info("阿里云 FunASR 听写触发最终结果回调, taskId={}, callId={}, text={}",
                         taskId, callId, resultText);
             }

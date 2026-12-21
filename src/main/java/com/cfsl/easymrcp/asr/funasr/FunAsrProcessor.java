@@ -30,12 +30,8 @@ public class FunAsrProcessor extends AsrHandler {
     public void create() {
         try {
             String wsAddress = "ws://" + srvIp + ":" + srvPort;
-            funasrCallback = new AsrCallback() {
-                @Override
-                public void apply(String action, String msg, long audioDurationMs) {
-                    getCallback().apply(action, msg, audioDurationMs);
-                }
-            };
+            funasrCallback = (action, msg, audioDurationMs, speaker) ->
+                    getCallback().apply(action, msg, audioDurationMs, speaker);
             funasrWsClient = new FunasrWsClient(new URI(wsAddress), funasrCallback, stop, getCountDownLatch(), getCallId(), getPushAsrRealtimeResult());
             funasrWsClient.setMode(funasrConfig.getMode());
             funasrWsClient.setHotwords(funasrConfig.getHotwords());

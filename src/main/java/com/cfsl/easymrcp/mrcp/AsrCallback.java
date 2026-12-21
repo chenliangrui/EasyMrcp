@@ -12,6 +12,7 @@ public interface AsrCallback {
      * @param action          回调类型
      * @param msg             ASR识别结果
      * @param audioDurationMs 厂商返回的计费时长，单位毫秒
+     * @param speaker         说话人序号，未开启说话人分离时为空
      */
-    void apply(String action, String msg, long audioDurationMs);
+    void apply(String action, String msg, long audioDurationMs, String speaker);
 }

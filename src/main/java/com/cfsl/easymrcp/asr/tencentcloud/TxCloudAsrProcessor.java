@@ -21,12 +21,8 @@ public class TxCloudAsrProcessor extends AsrHandler {
 
     @Override
     public void create() {
-        txCloudCallback = new AsrCallback() {
-            @Override
-            public void apply(String action, String msg, long audioDurationMs) {
-                getCallback().apply(action, msg, audioDurationMs);
-            }
-        };
+        txCloudCallback = (action, msg, audioDurationMs, speaker) ->
+                getCallback().apply(action, msg, audioDurationMs, speaker);
         txCloudClient = new TxCloudAsrClient(txCloudConfig, txCloudCallback);
         txCloudClient.create();
         // 必须执行，此时asr创建成功，并且开始识别

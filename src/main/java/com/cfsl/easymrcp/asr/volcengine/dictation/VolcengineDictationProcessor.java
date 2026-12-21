@@ -75,10 +75,10 @@ public class VolcengineDictationProcessor extends AsrHandler {
         // 通话建立时会先创建一条空闲连接，检测到第一句语音时又会重新建连，这里先回收上一条空闲连接
         closeIdleConnection();
 
-        AsrCallback callbackProxy = (action, msg, audioDurationMs) -> {
+        AsrCallback callbackProxy = (action, msg, audioDurationMs, speaker) -> {
             AsrCallback callback = getCallback();
             if (callback != null) {
-                callback.apply(action, msg, audioDurationMs);
+                callback.apply(action, msg, audioDurationMs, speaker);
             }
         };
 

@@ -55,12 +55,8 @@ public class XfyunDictationAsrProcessor extends AsrHandler {
         Request request = new Request.Builder().url(url).build();
         // System.out.println(client.newCall(request).execute());
         //System.out.println("url===>" + url);
-        xfyunCallback = new AsrCallback() {
-            @Override
-            public void apply(String action, String msg, long audioDurationMs) {
-                getCallback().apply(action, msg, audioDurationMs);
-            }
-        };
+        xfyunCallback = (action, msg, audioDurationMs, speaker) ->
+                getCallback().apply(action, msg, audioDurationMs, speaker);
         xfyunWsClient = new XfyunDictationWsClient(xfyunCallback, stop, getCountDownLatch(), getInterruptEnable(), getCallId(), getPushAsrRealtimeResult());
         // 生成只属于本次通话的配置副本，业务参数按 AsrOptions 覆盖，鉴权信息仍用原配置
         XfyunAsrConfig effectiveConfig = XfyunAsrOptions.resolve(config, getAsrOptions());

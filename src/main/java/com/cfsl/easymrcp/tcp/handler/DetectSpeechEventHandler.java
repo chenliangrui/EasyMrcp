@@ -79,7 +79,7 @@ public class DetectSpeechEventHandler implements MrcpEventHandler {
 
         asrHandler.setCallback(new AsrCallback() {
             @Override
-            public void apply(String action, String msg, long audioDurationMs) {
+            public void apply(String action, String msg, long audioDurationMs, String speaker) {
                 if (asrHandler.getAutomaticInterruption() && action.equals(ASRConstant.Interrupt)) {
                     mrcpManage.clearAllSpeakTaskAndInterrupt(id);
                     asrHandler.cancelTimeouts();
@@ -89,6 +89,7 @@ public class DetectSpeechEventHandler implements MrcpEventHandler {
                     recognitionComplete.setText(msg == null ? "" : msg);
                     recognitionComplete.setAsrEngine(asrHandler.getAsrEngine());
                     recognitionComplete.setAudioDurationMs(audioDurationMs);
+                    recognitionComplete.setSpeaker(speaker);
                     tcpClientNotifier.sendEvent(id, null, TcpEventType.RecognitionComplete,
                             JSON.toJSONString(recognitionComplete));
                     asrHandler.startInputTimers();

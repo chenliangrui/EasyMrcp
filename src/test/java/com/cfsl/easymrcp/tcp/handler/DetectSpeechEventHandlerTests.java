@@ -38,7 +38,7 @@ class DetectSpeechEventHandlerTests {
 
         eventHandler.handleEvent(event, notifier);
         AsrCallback callback = (AsrCallback) ReflectionTestUtils.getField(asrHandler, "callback");
-        callback.apply(ASRConstant.Result, "识别结果", 12000L);
+        callback.apply(ASRConstant.Result, "识别结果", 12000L, null);
 
         ArgumentCaptor<String> dataCaptor = ArgumentCaptor.forClass(String.class);
         verify(notifier, times(1)).sendEvent(eq(callId), isNull(), eq(TcpEventType.RecognitionComplete),
@@ -48,6 +48,33 @@ class DetectSpeechEventHandlerTests {
         assertEquals("funasr", payload.getString("asrEngine"));
         assertEquals(Long.valueOf(12000L), payload.getLong("audioDurationMs"));
         assertEquals(3, payload.size());
+    }
+
+    @Test
+    void resultShouldIncludeSpeakerWhenProvided() {
+        String callId = "call-1";
+        TestAsrHandler asrHandler = new TestAsrHandler();
+        asrHandler.setAsrEngine("volcengine");
+        MrcpManage mrcpManage = mock(MrcpManage.class);
+        when(mrcpManage.getAsrHandler(callId)).thenReturn(asrHandler);
+        when(mrcpManage.getPushAsrRealtimeResult(callId)).thenReturn(false);
+        TcpClientNotifier notifier = mock(TcpClientNotifier.class);
+        DetectSpeechEventHandler eventHandler = new DetectSpeechEventHandler(mrcpManage);
+        MrcpEvent event = new MrcpEvent(callId, null, TcpEventType.DetectSpeech,
+                "{\"StartInputTimers\":false,\"AutomaticInterruption\":false}");
+
+        eventHandler.handleEvent(event, notifier);
+        AsrCallback callback = (AsrCallback) ReflectionTestUtils.getField(asrHandler, "callback");
+        callback.apply(ASRConstant.Result, "识别结果", 12000L, "2");
+
+        ArgumentCaptor<String> dataCaptor = ArgumentCaptor.forClass(String.class);
+        verify(notifier, times(1)).sendEvent(eq(callId), isNull(), eq(TcpEventType.RecognitionComplete),
+                dataCaptor.capture());
+        JSONObject payload = JSON.parseObject(dataCaptor.getValue());
+        assertEquals("识别结果", payload.getString("text"));
+        assertEquals("volcengine", payload.getString("asrEngine"));
+        assertEquals(Long.valueOf(12000L), payload.getLong("audioDurationMs"));
+        assertEquals("2", payload.getString("speaker"));
     }
 
     private static final class TestAsrHandler extends AsrHandler {

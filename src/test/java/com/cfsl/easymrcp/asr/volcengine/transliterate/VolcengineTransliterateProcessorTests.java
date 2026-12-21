@@ -75,7 +75,7 @@ class VolcengineTransliterateProcessorTests {
         config.setEnableItn(true);
         config.setEnableDdc(true);
         VolcengineRealtimeWsClient client = new VolcengineRealtimeWsClient(
-                config, "call-1", (action, msg, durationMs) -> {
+                config, "call-1", (action, msg, durationMs, speaker) -> {
                 }, false, new CountDownLatch(1), new AtomicBoolean(true), new AtomicBoolean(false),
                 true, "热词", 800, false, false, true);
 

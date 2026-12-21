@@ -41,12 +41,8 @@ public class XfyunTransliterateAsrProcessor extends AsrHandler {
             throw new RuntimeException(e);
         }
 
-        xfyunAsrCallback = new AsrCallback() {
-            @Override
-            public void apply(String action, String msg, long audioDurationMs) {
-                getCallback().apply(action, msg, audioDurationMs);
-            }
-        };
+        xfyunAsrCallback = (action, msg, audioDurationMs, speaker) ->
+                getCallback().apply(action, msg, audioDurationMs, speaker);
         xfyunWsClient = new XfyunTransliterateWsClient(xfyunAsrCallback, stop, client);
     }
 

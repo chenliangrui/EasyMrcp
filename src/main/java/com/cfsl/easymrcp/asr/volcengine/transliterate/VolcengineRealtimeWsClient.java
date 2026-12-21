@@ -76,8 +76,6 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
     private volatile boolean sessionCloseSent;
     private volatile long lastReportedDurationMs;
     private volatile boolean paragraphOpen = true;
-    /** 说话人分析先写死：本通电话只使用第一个出现的说话人的文本。 */
-    private volatile String firstSpeaker;
     private volatile Runnable releaseTask;
     private volatile Runnable connectFailureListener;
 
@@ -303,7 +301,7 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
         }
         log.info("豆包实时识别中间结果, callId={}, text={}", callId, text);
         if (paragraphOpen && interruptAllowed()) {
-            callback.apply(ASRConstant.Interrupt, text, 0L);
+            callback.apply(ASRConstant.Interrupt, text, 0L, null);
             paragraphOpen = false;
             log.info("豆包实时识别触发打断回调, callId={}, text={}", callId, text);
         }
@@ -319,11 +317,12 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
 
         logSpeakerSegments(message);
 
-        // 说话人分析先写死：只上报第一个说话人的内容，忽略其他人的说话
-        String resultText = resolveFirstSpeakerText(message, text);
+        // 说话人分离时按当前结果返回的说话人序号上报，不再只保留第一个说话人
+        String speaker = resolveSpeaker(message);
+        String resultText = resolveSpeakerText(message, text);
         if (Boolean.TRUE.equals(enableSpeakerInfo)) {
-            log.info("豆包说话人分析结果, callId={}, 第一说话人={}, 完整文本={}, 实际上报={}",
-                    callId, firstSpeaker, text, resultText);
+            log.info("豆包说话人分析结果, callId={}, speaker={}, 完整文本={}, 实际上报={}",
+                    callId, speaker, text, resultText);
         }
 
         paragraphOpen = true;
@@ -331,18 +330,43 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
             // 没有文本不单独上报，但也不能推进已上报位置，否则这段时长会彻底丢失
             return;
         }
-        log.info("豆包实时识别最终结果, callId={}, speaker={}, text={}", callId, firstSpeaker, resultText);
+        log.info("豆包实时识别最终结果, callId={}, speaker={}, text={}", callId, speaker, resultText);
         if (!stop && !closed.get()) {
-            callback.apply(ASRConstant.Result, resultText, delta);
+            callback.apply(ASRConstant.Result, resultText, delta, speaker);
             lastReportedDurationMs = Math.max(lastReportedDurationMs, durationMs);
         }
     }
 
     /**
-     * 说话人分析先写死：以本通电话第一个出现的说话人为准，只返回该说话人的文本。
+     * 取当前最终结果对应的说话人序号。
+     * 豆包一次最终结果只对应一个说话人；未开启说话人分离或未返回 segments 时为空。
+     */
+    private String resolveSpeaker(JsonObject message) {
+        if (!Boolean.TRUE.equals(enableSpeakerInfo)) {
+            return null;
+        }
+        JsonObject extension = getObject(message, "extension");
+        JsonArray segments = extension == null ? null : getArray(extension, "segments");
+        if (segments == null || segments.size() == 0) {
+            return null;
+        }
+        for (JsonElement element : segments) {
+            if (element == null || !element.isJsonObject()) {
+                continue;
+            }
+            String speaker = getString(element.getAsJsonObject(), "speaker");
+            if (speaker != null && !speaker.trim().isEmpty()) {
+                return speaker.trim();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 拼接当前最终结果的全部说话人文本。
      * 未开启说话人分离、未返回 segments 或 segments 中没有说话人标签时，沿用完整转写文本。
      */
-    private String resolveFirstSpeakerText(JsonObject message, String fallbackText) {
+    private String resolveSpeakerText(JsonObject message, String fallbackText) {
         if (!Boolean.TRUE.equals(enableSpeakerInfo)) {
             return fallbackText;
         }
@@ -351,7 +375,6 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
         if (segments == null || segments.size() == 0) {
             return fallbackText;
         }
-        String speaker = firstSpeaker;
         boolean hasSpeakerLabel = false;
         StringBuilder text = new StringBuilder();
         for (JsonElement element : segments) {
@@ -360,20 +383,8 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
             }
             JsonObject segment = element.getAsJsonObject();
             String segmentSpeaker = getString(segment, "speaker");
-            if (segmentSpeaker == null || segmentSpeaker.trim().isEmpty()) {
-                continue;
-            }
-            hasSpeakerLabel = true;
-            if (speaker == null) {
-                // 第一个说话人固定下来，后续只使用这个人的文本
-                speaker = segmentSpeaker;
-                firstSpeaker = speaker;
-                log.info("豆包说话人分析: 锁定第一个说话人, callId={}, speaker={}", callId, speaker);
-            }
-            if (!speaker.equals(segmentSpeaker)) {
-                log.info("豆包说话人分析: 忽略非第一说话人文本, callId={}, firstSpeaker={}, speaker={}, text={}",
-                        callId, speaker, segmentSpeaker, getString(segment, "text"));
-                continue;
+            if (segmentSpeaker != null && !segmentSpeaker.trim().isEmpty()) {
+                hasSpeakerLabel = true;
             }
             String segmentText = getString(segment, "text");
             if (segmentText != null && !segmentText.trim().isEmpty()) {
@@ -388,7 +399,7 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
 
     /**
      * 说话人分离结果只在最终转写事件的 extension.segments 中返回，这里先记录日志，
-     * 最终上报给平台的文本由 {@link #resolveFirstSpeakerText} 统一取第一个说话人。
+     * 最终上报给平台的文本和说话人序号由 {@link #resolveSpeakerText} / {@link #resolveSpeaker} 统一提取。
      */
     private void logSpeakerSegments(JsonObject message) {
         if (!Boolean.TRUE.equals(enableSpeakerInfo)) {
@@ -586,7 +597,7 @@ public class VolcengineRealtimeWsClient extends WebSocketListener {
         }
         log.info("豆包实时识别补报收尾时长, callId={}, 连接时长={}ms, 厂家累计={}ms, 补报={}ms, reason={}",
                 callId, totalMs, lastReportedDurationMs, remainder, reason);
-        callback.apply(ASRConstant.Result, "", remainder);
+        callback.apply(ASRConstant.Result, "", remainder, null);
         lastReportedDurationMs = totalMs;
     }
 

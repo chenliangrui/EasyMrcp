@@ -118,7 +118,7 @@ class AliyunFunasrTransliterateProcessorTests {
             RecordingFactory factory) {
         AliyunFunasrTransliterateProcessor processor = new AliyunFunasrTransliterateProcessor(config, factory);
         processor.setCallId("call-456");
-        processor.setCallback((action, message, audioDurationMs) -> {
+        processor.setCallback((action, message, audioDurationMs, speaker) -> {
         });
         processor.setInterruptEnable(new AtomicBoolean(true));
         processor.setPushAsrRealtimeResult(new AtomicBoolean(false));

@@ -121,7 +121,7 @@ class XfyunDictationWsClientTests {
     private XfyunDictationWsClient client(String language, String accent, Integer vadEos,
                                           Boolean ptt, Boolean nunum, Boolean dwa, String rlang) {
         XfyunDictationWsClient client = new XfyunDictationWsClient(
-                (action, message, audioDurationMs) -> {
+                (action, message, audioDurationMs, speaker) -> {
                 }, false, new CountDownLatch(1), new AtomicBoolean(false), "call-123", new AtomicBoolean(false));
         client.setLanguage(language);
         client.setAccent(accent);

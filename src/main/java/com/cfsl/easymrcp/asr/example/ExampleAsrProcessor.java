@@ -33,9 +33,9 @@ public class ExampleAsrProcessor extends AsrHandler {
                 public void run() {
                     try {
                         Thread.sleep(500);
-                        SipUtils.executeTask(() -> getCallback().apply(ASRConstant.Interrupt, "打断", 0L));
+                        SipUtils.executeTask(() -> getCallback().apply(ASRConstant.Interrupt, "打断", 0L, null));
                         log.info("{}, 识别成功", getCallId());
-                        SipUtils.executeTask(() -> getCallback().apply(ASRConstant.Result, "识别成功", 0L));
+                        SipUtils.executeTask(() -> getCallback().apply(ASRConstant.Result, "识别成功", 0L, null));
                     } catch (InterruptedException e) {
                         log.error(e.getMessage(), e);
                     }

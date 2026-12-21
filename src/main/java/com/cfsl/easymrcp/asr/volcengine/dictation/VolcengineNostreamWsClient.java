@@ -124,8 +124,8 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
     private volatile Runnable releaseTask;
     /** 本句是否还能用中间结果触发一次打断，收到最终结果后重置。 */
     private boolean paragraphOpen = true;
-    /** 说话人分离先写死：锁定的本通电话第一个说话人。 */
-    private String firstSpeaker;
+    /** 当前识别结果对应的说话人序号，未开启说话人分离时为空。 */
+    private volatile String currentSpeaker;
 
     public VolcengineNostreamWsClient(
             VolcengineAsrConfig config,
@@ -419,17 +419,21 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
             log.debug("火山一句话识别音频回执, callId={}, lastFrame={}, message={}", callId, lastFrame, message);
         }
         logSpeakerUtterances(result);
-        // 开启说话人分离时按第一个说话人过滤文本，未返回说话人标签时回退完整文本
-        String filteredText = resolveFirstSpeakerText(result, rawText);
-        if (filteredText != null && !filteredText.trim().isEmpty()) {
-            String segment = filteredText.trim();
+        // 开启说话人分离时按当前结果提取说话人序号并保留全部说话人文本，未返回说话人标签时回退完整文本
+        String speaker = resolveSpeaker(result);
+        if (speaker != null) {
+            currentSpeaker = speaker;
+        }
+        String resolvedText = resolveSpeakerText(result, rawText);
+        if (resolvedText != null && !resolvedText.trim().isEmpty()) {
+            String segment = resolvedText.trim();
             String current = resultText.toString();
             if (!current.isEmpty() && segment.startsWith(current)) {
                 // 服务端返回的是累计文本，直接替换，避免同一句被拼接两次
                 resultText.setLength(0);
                 resultText.append(segment);
             } else if (!current.isEmpty() && current.startsWith(segment)) {
-                // 说话人过滤后最终文本可能比中间累计文本短，最终结果直接以过滤结果为准
+                // 回退或修正后的最终文本可能比中间累计文本短，最终结果直接以最新结果为准
                 resultText.setLength(0);
                 resultText.append(segment);
             } else if (!current.equals(segment)) {
@@ -493,7 +497,7 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
      */
     private void handleIntermediateResult(String text) {
         if (paragraphOpen && Boolean.TRUE.equals(config.getInterruptEnabled()) && isEnabled(interruptEnable)) {
-            callback.apply(ASRConstant.Interrupt, text, 0L);
+            callback.apply(ASRConstant.Interrupt, text, 0L, null);
             paragraphOpen = false;
             log.info("火山一句话识别触发打断回调, callId={}, text={}", callId, text);
         }
@@ -513,10 +517,34 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
     }
 
     /**
-     * 说话人分析先写死：以本通电话第一个出现的说话人为准，只返回该说话人的文本。
+     * 取当前结果对应的说话人序号。
+     * 一句话识别一次只返回一个说话人；未开启说话人分离或未返回 utterances 时为空。
+     */
+    private String resolveSpeaker(JsonObject result) {
+        if (!Boolean.TRUE.equals(enableSpeakerInfo) || result == null) {
+            return null;
+        }
+        JsonArray utterances = getArray(result, "utterances");
+        if (utterances == null || utterances.size() == 0) {
+            return null;
+        }
+        for (JsonElement element : utterances) {
+            if (element == null || !element.isJsonObject()) {
+                continue;
+            }
+            String speakerId = utteranceSpeaker(element.getAsJsonObject());
+            if (!isBlank(speakerId)) {
+                return speakerId.trim();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 拼接当前结果的全部说话人文本。
      * 未开启说话人分离、未返回 utterances 或 utterances 中没有说话人标签时，沿用完整识别文本。
      */
-    private String resolveFirstSpeakerText(JsonObject result, String fallbackText) {
+    private String resolveSpeakerText(JsonObject result, String fallbackText) {
         if (!Boolean.TRUE.equals(enableSpeakerInfo) || result == null) {
             return fallbackText;
         }
@@ -524,7 +552,6 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
         if (utterances == null || utterances.size() == 0) {
             return fallbackText;
         }
-        String speaker = firstSpeaker;
         boolean hasSpeakerLabel = false;
         StringBuilder text = new StringBuilder();
         for (JsonElement element : utterances) {
@@ -533,19 +560,8 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
             }
             JsonObject utterance = element.getAsJsonObject();
             String speakerId = utteranceSpeaker(utterance);
-            if (isBlank(speakerId)) {
-                continue;
-            }
-            hasSpeakerLabel = true;
-            if (speaker == null) {
-                speaker = speakerId;
-                firstSpeaker = speaker;
-                log.info("火山一句话识别说话人分析: 锁定第一个说话人, callId={}, speaker={}", callId, speaker);
-            }
-            if (!speaker.equals(speakerId)) {
-                log.info("火山一句话识别说话人分析: 忽略非第一说话人文本, callId={}, firstSpeaker={}, speaker={}, text={}",
-                        callId, speaker, speakerId, getString(utterance, "text"));
-                continue;
+            if (!isBlank(speakerId)) {
+                hasSpeakerLabel = true;
             }
             String utteranceText = getString(utterance, "text");
             if (utteranceText != null && !utteranceText.trim().isEmpty()) {
@@ -650,10 +666,11 @@ public class VolcengineNostreamWsClient extends WebSocketListener {
         }
         String text = resultText.toString();
         long durationMs = Math.max(vendorDurationMs, sentBytes / BYTES_PER_MS);
-        log.info("火山一句话识别结束, callId={}, reason={}, 文本长度={}, 时长={}ms",
-                callId, reason, text.length(), durationMs);
+        String speaker = currentSpeaker;
+        log.info("火山一句话识别结束, callId={}, reason={}, speaker={}, 文本长度={}, 时长={}ms",
+                callId, reason, speaker, text.length(), durationMs);
         if (!stop && !closed.get()) {
-            callback.apply(ASRConstant.Result, text, durationMs);
+            callback.apply(ASRConstant.Result, text, durationMs, speaker);
         }
         terminate(reason);
     }

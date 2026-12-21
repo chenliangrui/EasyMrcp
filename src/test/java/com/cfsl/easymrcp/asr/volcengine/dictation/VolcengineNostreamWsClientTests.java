@@ -23,7 +23,7 @@ class VolcengineNostreamWsClientTests {
         config.setKeywords("旧热词");
 
         VolcengineNostreamWsClient client = new VolcengineNostreamWsClient(
-                config, "call-1", (action, msg, durationMs) -> {
+                config, "call-1", (action, msg, durationMs, speaker) -> {
                 }, false, new CountDownLatch(1),
                 "新热词", "en-US", true, true, true, true,
                 true, 1200, null, null);
@@ -57,7 +57,7 @@ class VolcengineNostreamWsClientTests {
         config.setSilenceDurationMs(800);
 
         VolcengineNostreamWsClient client = new VolcengineNostreamWsClient(
-                config, "call-1", (action, msg, durationMs) -> {
+                config, "call-1", (action, msg, durationMs, speaker) -> {
                 }, false, new CountDownLatch(1),
                 "配置热词", null, null, null, null, null,
                 null, null, null, null);
@@ -82,7 +82,7 @@ class VolcengineNostreamWsClientTests {
         config.setShowUtterances(false);
 
         VolcengineNostreamWsClient client = new VolcengineNostreamWsClient(
-                config, "call-1", (action, msg, durationMs) -> {
+                config, "call-1", (action, msg, durationMs, speaker) -> {
                 }, false, new CountDownLatch(1),
                 null, null, null, null, null, false,
                 true, 800, null, null);

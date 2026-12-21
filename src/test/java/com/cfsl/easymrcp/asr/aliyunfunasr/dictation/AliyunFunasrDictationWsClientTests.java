@@ -139,7 +139,7 @@ class AliyunFunasrDictationWsClientTests {
     @Test
     void rejectedRunTaskSendReleasesLatchImmediately() {
         CountDownLatch latch = new CountDownLatch(1);
-        AliyunFunasrDictationWsClient client = newClient(latch, new AtomicBoolean(true), new AtomicBoolean(false), false, (action, message, audioDurationMs) -> {
+        AliyunFunasrDictationWsClient client = newClient(latch, new AtomicBoolean(true), new AtomicBoolean(false), false, (action, message, audioDurationMs, speaker) -> {
         });
         RecordingWebSocket webSocket = new RecordingWebSocket();
         webSocket.queueTextSendResult(false);
@@ -196,7 +196,7 @@ class AliyunFunasrDictationWsClientTests {
         config.setMultiThresholdModeEnabled(true);
         config.setSpeechNoiseThreshold(0.3d);
         AliyunFunasrDictationWsClient client = new AliyunFunasrDictationWsClient(
-                config, "task-123", "call-123", (action, message, audioDurationMs) -> {
+                config, "task-123", "call-123", (action, message, audioDurationMs, speaker) -> {
         }, false, new CountDownLatch(1), new AtomicBoolean(false), new AtomicBoolean(false));
         RecordingWebSocket webSocket = new RecordingWebSocket();
 
@@ -251,7 +251,7 @@ class AliyunFunasrDictationWsClientTests {
     private AsrCallback recordCallbacks(List<String> callbacks) {
         return new AsrCallback() {
             @Override
-            public void apply(String action, String message, long audioDurationMs) {
+            public void apply(String action, String message, long audioDurationMs, String speaker) {
                 String value = action + "|" + message;
                 callbacks.add(audioDurationMs > 0L ? value + "|" + audioDurationMs : value);
             }

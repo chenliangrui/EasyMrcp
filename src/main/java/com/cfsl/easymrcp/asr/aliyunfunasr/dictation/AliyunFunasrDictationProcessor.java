@@ -37,10 +37,10 @@ public class AliyunFunasrDictationProcessor extends AsrHandler {
 
     @Override
     public void create() {
-        AsrCallback callbackProxy = (action, msg, audioDurationMs) -> {
+        AsrCallback callbackProxy = (action, msg, audioDurationMs, speaker) -> {
             AsrCallback callback = getCallback();
             if (callback != null) {
-                callback.apply(action, msg, audioDurationMs);
+                callback.apply(action, msg, audioDurationMs, speaker);
             }
         };
 

@@ -99,7 +99,7 @@ public class AliyunFunasrTransliterateWsClient extends WebSocketListener {
             case "task-finished":
                 terminalStateReached.set(true);
                 if (!stop) {
-                    callback.apply(ASRConstant.Result, "", audioDurationMs);
+                    callback.apply(ASRConstant.Result, "", audioDurationMs, null);
                 }
                 closeSocket("任务完成");
                 log.debug("阿里云 FunASR 长时间转写任务结束，taskId={}", taskId);
@@ -171,7 +171,7 @@ public class AliyunFunasrTransliterateWsClient extends WebSocketListener {
             SipUtils.sendAsrRealTimeResultEvent(callId, EMConstant.ALIYUN_FUNASR, resultText);
         }
         if (sentenceEnd && !stop) {
-            callback.apply(ASRConstant.Result, resultText, 0L);
+            callback.apply(ASRConstant.Result, resultText, 0L, null);
         }
     }
 

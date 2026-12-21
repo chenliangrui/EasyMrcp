@@ -122,7 +122,7 @@ class AliyunFunasrDictationProcessorTests {
             AliyunFunasrDictationProcessor.WebSocketFactory factory) {
         AliyunFunasrDictationProcessor processor = new AliyunFunasrDictationProcessor(config, factory);
         processor.setCallId("call-123");
-        processor.setCallback((action, message, audioDurationMs) -> {
+        processor.setCallback((action, message, audioDurationMs, speaker) -> {
         });
         processor.setInterruptEnable(new AtomicBoolean(true));
         processor.setPushAsrRealtimeResult(new AtomicBoolean(false));

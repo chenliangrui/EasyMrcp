@@ -89,10 +89,10 @@ public class VolcengineTransliterateProcessor extends AsrHandler {
         // 先解析本次通话的AsrOptions，未配置的项沿用配置文件
         parseAsrOptions();
 
-        callbackProxy = (action, msg, audioDurationMs) -> {
+        callbackProxy = (action, msg, audioDurationMs, speaker) -> {
             AsrCallback callback = getCallback();
             if (callback != null) {
-                callback.apply(action, msg, audioDurationMs);
+                callback.apply(action, msg, audioDurationMs, speaker);
             }
         };
 

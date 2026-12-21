@@ -125,7 +125,7 @@ class AliyunFunasrTransliterateWsClientTests {
         config.setMultiThresholdModeEnabled(true);
         config.setSpeechNoiseThreshold(-0.2d);
         AliyunFunasrTransliterateWsClient client = new AliyunFunasrTransliterateWsClient(
-                config, "task-123", "call-123", (action, message, audioDurationMs) -> {
+                config, "task-123", "call-123", (action, message, audioDurationMs, speaker) -> {
         }, false, new CountDownLatch(1), new AtomicBoolean(false));
         RecordingWebSocket webSocket = new RecordingWebSocket();
 
@@ -176,7 +176,7 @@ class AliyunFunasrTransliterateWsClientTests {
     private AsrCallback recordCallbacks(List<String> callbacks) {
         return new AsrCallback() {
             @Override
-            public void apply(String action, String message, long audioDurationMs) {
+            public void apply(String action, String message, long audioDurationMs, String speaker) {
                 String value = action + "|" + message;
                 callbacks.add(audioDurationMs > 0L ? value + "|" + audioDurationMs : value);
             }
