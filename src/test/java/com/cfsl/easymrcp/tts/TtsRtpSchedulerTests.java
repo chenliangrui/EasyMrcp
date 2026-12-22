@@ -23,6 +23,7 @@ import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -184,6 +185,41 @@ class TtsRtpSchedulerTests {
 
         assertTrue(latch.await(2, TimeUnit.SECONDS));
         assertTrue(results.contains("interrupt"));
+    }
+
+    @Test
+    void rtpSendTask_shouldNotifyInterruptCallbackCapturedBeforeNewSpeakOverwritesCurrentCallback() throws Exception {
+        setImmediateMrcpManage();
+        NettyTtsRtpProcessor processor = new NettyTtsRtpProcessor("127.0.0.1", 9016,
+                AudioCodecUtil.PT_PCMA, EMConstant.VOIP_SAMPLES_PER_FRAME, 20);
+        EmbeddedChannel channel = new EmbeddedChannel();
+        processor.setRtpChannel(channel);
+
+        List<String> callbacks = new ArrayList<>();
+        CountDownLatch latch = new CountDownLatch(1);
+        processor.setCallback(msg -> {
+            callbacks.add("old:" + msg);
+            latch.countDown();
+        });
+        processor.interrupt();
+        // 模拟新 Speak 覆盖当前回调：旧打断标记仍应通知旧任务回调。
+        processor.setCallback(msg -> callbacks.add("new:" + msg));
+
+        Object task = createSendTask(processor, result -> callbacks.add("fallback:" + result));
+        invokeDoSendOnce(task, System.nanoTime());
+
+        DatagramPacket packet = channel.readOutbound();
+        assertNotNull(packet);
+        try {
+            assertTrue(latch.await(2, TimeUnit.SECONDS));
+            assertTrue(callbacks.contains("old:interrupt"));
+            assertFalse(callbacks.stream().anyMatch(value -> value.startsWith("new:")));
+            assertFalse(callbacks.stream().anyMatch(value -> value.startsWith("fallback:")));
+        } finally {
+            packet.release();
+            processor.releaseResources();
+            channel.finishAndReleaseAll();
+        }
     }
 
     private void setImmediateMrcpManage() throws Exception {

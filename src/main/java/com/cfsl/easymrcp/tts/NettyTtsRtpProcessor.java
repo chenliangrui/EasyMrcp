@@ -17,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 共享调度版 TTS RTP 处理器。
@@ -52,7 +53,13 @@ public class NettyTtsRtpProcessor {
     private TtsRtpScheduler rtpScheduler;
 
     @Setter
-    private TtsCallback callback;
+    private volatile TtsCallback callback;
+    /**
+     * 打断标记对应的旧任务回调。
+     * interrupt() 时捕获当前回调，RtpSendTask 消费打断标记时取走，
+     * 避免新 Speak 覆盖 callback 后把旧打断回调误发给新任务。
+     */
+    private final AtomicReference<TtsCallback> pendingInterruptCallback = new AtomicReference<>();
     @Setter
     private String reSample;
     @Setter
@@ -362,6 +369,8 @@ public class NettyTtsRtpProcessor {
      */
     public void interrupt() {
         try {
+            // 打断标记入队前捕获当前播放任务回调，防止后续新 Speak 覆盖 callback 后误回调新任务。
+            pendingInterruptCallback.set(callback);
             inputRingBuffer.clear();
             outputRingBuffer.clear();
             putData(outputRingBuffer, TTSConstant.TTS_INTERRUPT_FLAG.retainedDuplicate());
@@ -369,6 +378,14 @@ public class NettyTtsRtpProcessor {
         } catch (Exception e) {
             log.error("中断TTS播放时出现异常", e);
         }
+    }
+
+    /**
+     * 取走并清空打断标记对应的旧任务回调。
+     * 由发送线程消费到打断标记时立即调用，确保异步执行前不会再次被新的打断覆盖。
+     */
+    public TtsCallback takePendingInterruptCallback() {
+        return pendingInterruptCallback.getAndSet(null);
     }
 
     /**

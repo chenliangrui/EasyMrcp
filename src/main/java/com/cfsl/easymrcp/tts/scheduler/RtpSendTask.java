@@ -1,5 +1,6 @@
 package com.cfsl.easymrcp.tts.scheduler;
 
+import com.cfsl.easymrcp.mrcp.TtsCallback;
 import com.cfsl.easymrcp.rtp.NettyAudioRingBuffer;
 import com.cfsl.easymrcp.rtp.NettyRtpSender;
 import com.cfsl.easymrcp.tts.NettyTtsRtpProcessor;
@@ -194,7 +195,13 @@ final class RtpSendTask extends AbstractRtpSendTask {
             SipUtils.executeTask(() -> callback.accept("completed"));
         } else if (result == 2) {
             logSentenceSummary("interrupt");
-            SipUtils.executeTask(() -> callback.accept("interrupt"));
+            // 打断标记在消费时同步取走旧任务回调，再异步通知；避免新 Speak 覆盖 callback 后误报新任务。
+            TtsCallback interruptCallback = processor.takePendingInterruptCallback();
+            if (interruptCallback != null) {
+                SipUtils.executeTask(() -> interruptCallback.apply("interrupt"));
+            } else {
+                SipUtils.executeTask(() -> callback.accept("interrupt"));
+            }
         }
     }
 
